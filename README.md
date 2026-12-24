@@ -1,242 +1,327 @@
 # musicmod
 
-A locally-hosted web app for taking apart and rebuilding a song: AI stem
-separation, editable MIDI transcription per stem, swapping instruments or
-vocals, and a non-linear-editor-style multitrack timeline — built to run
-on your own machine, not a cloud service.
+**Take a song apart into its instruments, see each one as editable notes, and
+listen to any combination of them — on your own computer, free, with no
+cloud service.**
 
-**Status: Phase 3 of 6 in progress.** You can upload a song, have it
-separated into vocals / drums / bass / other, play the stems back together
-with per-stem mute, solo, and volume, and see each pitched stem transcribed
-into notes (MIDI) on a piano roll under its waveform — playable through a
-simple synth for comparison, and downloadable as a standard MIDI file.
-Phase 1 — choosing which AI separation models to build on, scored against
-real official multitrack recordings instead of guesswork — is done, and
-its harness is still here. Note *editing*, instrument swapping, the
-timeline editor, and export (rest of phase 3 through 6) don't exist yet.
+You give musicmod a song file (or a video, or a YouTube link). It uses
+open-source AI models to split the recording into separate tracks called
+**stems** — up to fifteen of them: lead vocals, backing vocals, kick, snare,
+toms, hi-hat, ride, crash, bass, guitar, piano, and "everything else". You can
+then play the stems back together in perfect sync, mute or solo any of them,
+and see each one transcribed into MIDI notes on a piano roll you can edit,
+play through a synth, and download.
 
-## The idea
+![The musicmod player: a song separated into stems, each with its waveform and piano roll](docs/images/player.png)
 
-1. Upload a song; separate it into stems (vocals/drums/bass/other) with AI.
-2. Transcribe each stem into an editable MIDI piano roll.
-3. Edit notes freely, and re-render any stem through a different
-   instrument — including replacing vocals with an instrument, or a
-   different vocal performance.
-4. A timeline editor in the style of non-linear video editing: mute/solo/
-   volume per stem, cut/copy/paste, ripple delete, time-shift,
-   time-stretch, reverse — across one or many stems — plus freely
-   layering in new tracks.
-5. Export stems/MIDI/a project format, playable WAV, and standard
-   interchange formats (MusicXML, standard MIDI).
+---
 
-The full design — architecture decisions, build order, and the reasoning
-behind each one — lives in [`HANDOFF.md`](./HANDOFF.md).
+**Contents:** [What it can do](#what-it-can-do) ·
+[How it works](#how-it-works) · [Install](#install) ·
+[Using it](#using-it) · [How long it takes](#how-long-it-takes) ·
+[How good the separation is](#how-good-the-separation-is) ·
+[Settings](#settings) · [Running it as a service](#running-it-as-a-service) ·
+[Project layout](#project-layout) · [Limitations](#limitations) ·
+[Further reading](#further-reading) · [License](#license-and-legal-notes)
 
-## Phase 2: the app (`app/`)
+---
 
-A small FastAPI web app, served on `http://127.0.0.1:8000` (this machine
-only — nothing is exposed to the network):
+## What it can do
 
-- **Upload** a WAV, FLAC, MP3, OGG, or M4A file.
-- **Separation runs two models, not one**, because Phase 1 showed no
-  single model is best at everything: a Mel-Band Roformer vocal specialist
-  (`melband_roformer_instvox_duality_v2.ckpt`) produces the vocals stem,
-  and Demucs v4 (`htdemucs.yaml`) produces drums, bass, and other.
-- **Live progress** while it works — which model is running, percent
-  done, chunk count, and an elapsed clock — because on a CPU this is slow
-  (see timings below). Jobs run one at a time; extras wait in a queue.
-- **A multitrack player**: a waveform per stem, mute / solo / volume on
-  each, play and stop all together.
-- **An archive page** listing every separation ever attempted, with file
-  size, start and finish times, and how long it took.
+- **Separate a song into stems.** Two specialist models do the main split
+  (one for vocals, one for drums/bass/guitar/piano/other), because no single
+  model is best at both — this was measured, not guessed (see
+  [How good the separation is](#how-good-the-separation-is)).
+- **Split stems further.** The drums can be split into kick, snare, toms,
+  hi-hat, ride and crash; the vocals into lead and backing vocals. Each is a
+  checkbox on upload, or a button on any song you've already separated.
+- **Play the stems together, in sync**, with mute, solo and volume per stem.
+  Split stems fold away under the stem they came from; unfold them to hear
+  the parts instead of the whole.
+- **Turn each stem into notes (MIDI).** Pitched stems (vocals, bass, guitar,
+  piano, other) are transcribed into notes; drums into hits per drum. Each
+  shows as a piano roll under its waveform that you can **edit** (add, move,
+  resize, delete, undo), **hear** through a simple synth next to the real
+  audio, and **download** as a standard `.mid` file.
+- **Download any stem** as a WAV file.
+- **Work from video or YouTube.** Upload a video and its audio is extracted
+  first; or paste a YouTube link on the Downloads page.
+- **Keep working while it runs.** Separation is slow without a graphics card,
+  so jobs wait in a queue, run one at a time in the background at low
+  priority, and carry on from where they were if the app is restarted.
+- **Re-run songs with better models.** When a model is upgraded, songs made
+  with the old one are marked, with a button to redo just that step.
 
-### How long separation takes without a GPU
+Not built yet (the long-term plan in
+[`docs/RESEARCH_LOG.md`](docs/RESEARCH_LOG.md)): re-rendering a stem with a
+different instrument, a timeline editor (cut, copy, time-stretch across
+stems), and exporting a new mix.
 
-Measured on the development laptop — an Intel Core i3-6100U (2 cores,
-2015-era), 11 GB RAM, no graphics card usable for AI:
+## How it works
 
-| Song | Length | Separation time | Ratio |
-|---|---|---|---|
-| Morrissey — "Mr Shankley" | 2:21 | 39 min 31 s | ~17× |
-| 10,000 Maniacs — "Noah's Dove" | 4:34 | 81 min 7 s | ~18× |
+```mermaid
+flowchart LR
+    song([Your song]) --> vm[Vocal model]
+    song --> im[Instrument model]
+    vm --> vocals
+    im --> drums & bass & guitar & piano & other
+    drums -. optional .-> dk[Drum-kit model] --> kit["kick · snare · toms<br/>hi-hat · ride · crash"]
+    vocals -. optional .-> kar[Karaoke model] --> layers["lead vocals<br/>backing vocals"]
+    vocals & bass & guitar & piano & other & kit & layers --> tr[Transcription] --> midi([MIDI per stem])
+```
 
-So budget roughly **17–18 minutes per minute of music** on similar
-hardware. About 85% of that is the Roformer vocal model; Demucs is much
-faster. A machine with a supported NVIDIA GPU would be dramatically
-faster, but nothing here requires one.
+1. **Separation.** Each box marked *model* is a neural network trained to
+   pull one kind of sound out of a mixed recording. musicmod runs them with
+   [python-audio-separator](https://github.com/nomadkaraoke/python-audio-separator),
+   which downloads each model the first time it's needed. The two main
+   models both read the original song; the optional ones read a stem the
+   main models made (the drum-kit model listens only to the drums, the
+   karaoke model only to the vocals), which is both faster and more accurate
+   than asking them to find a snare in the whole mix.
+2. **Transcription.** Each stem is turned into notes by the method that suits
+   it: [Basic Pitch](https://github.com/spotify/basic-pitch) (Spotify's
+   model) for instruments that play chords, pYIN pitch tracking for single
+   melody lines like a voice or a bass, and onset detection for drums —
+   which, once the kit is split, simply finds the hits in each drum's own
+   stem.
+3. **Playback.** The browser decodes every stem once and plays them all from
+   one audio clock, so they can't drift apart.
 
-### Running it yourself
+Everything runs on your computer. Nothing is uploaded anywhere, and no
+account or paid service is involved.
 
-Built and tested on Linux (Ubuntu 24.04 family), Python 3.12, MySQL 8.0.
-Paths assume the layout described in [`CLAUDE.md`](./CLAUDE.md) (code in
-`/var/www/musicmod`, secrets and storage in `/var/www/projects/musicmod`);
-change them in `app/config.py` and `deploy/` if yours differ.
+The technical tour — the job queue, the database, what each file does — is
+in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
-1. **System package:** `sudo apt install ffmpeg` — the separation library
-   calls it directly and fails without it.
-2. **Python environment, CPU edition of PyTorch first.** Installing the
-   requirements directly pulls the *GPU* (CUDA) build of PyTorch, about
-   5 GB of graphics-card libraries that do nothing on a machine without an
-   NVIDIA GPU. Installing the CPU build first prevents that:
-   ```bash
-   python3 -m venv venv
-   venv/bin/pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
-   venv/bin/pip install -r requirements.txt
-   venv/bin/pip install --no-deps basic-pitch==0.4.0
-   ```
-   The last line is deliberate: Basic Pitch's package metadata demands a
-   TensorFlow version that was never built for Python 3.12, but it also
-   ships its model in ONNX format, which runs on the `onnxruntime` already
-   installed for separation. `--no-deps` skips the impossible requirement;
-   `requirements.txt` supplies the dependencies it actually uses.
-3. **Database:** create a MySQL database and a user that can only touch
-   it, then copy `.env.example` to `/var/www/projects/musicmod/.env`
-   (outside the repo) and fill it in. Tables are created automatically
-   on first start.
-4. **Service:** `deploy/install-user-services.sh` installs a systemd
-   *user* service (runs as you, no root needed). It deliberately does
-   **not** start at boot; start and stop it with
-   `systemctl --user start musicmod` / `stop musicmod`, or from a
-   dashboard button (see `CLAUDE.md`). Server output goes to
-   `/var/www/projects/musicmod/storage/logs/server.log`.
+## Install
 
-The first separation downloads about 1.7 GB of model files, cached in
-`storage/models/` for every run after.
+### What you need
 
-### Downloading source audio from YouTube
+| | |
+|---|---|
+| **Operating system** | Linux or macOS. On Windows, use [WSL 2](https://learn.microsoft.com/windows/wsl/install) (a Linux environment inside Windows). Developed and tested on Ubuntu 24.04. |
+| **Python** | 3.10 or newer (tested on 3.12). |
+| **ffmpeg** | The standard audio/video tool. `sudo apt install ffmpeg` (Ubuntu/Debian), `brew install ffmpeg` (macOS). |
+| **C compiler** | Needed to build one dependency during install. `sudo apt install build-essential python3-dev` (Ubuntu/Debian), `xcode-select --install` (macOS). The install script checks and tells you. |
+| **Memory** | 8 GB RAM at least; 16 GB is comfortable. |
+| **Disk** | About 6 GB for the program and its AI models, plus roughly 0.5–1 GB per separated song (stems are uncompressed WAV). |
+| **Node.js** | Optional, only for the YouTube downloader: with it, yt-dlp can solve YouTube's JavaScript checks and offer every format. |
+| **Graphics card** | Not needed. An NVIDIA card makes separation many times faster (see [How long it takes](#how-long-it-takes)). |
 
-The **Downloads** page (`/downloads`) takes a YouTube URL instead of a
-local file: `yt-dlp` fetches the video (updated to the latest release
-first, every time — YouTube changes often enough that a stale copy is
-the most common way this breaks), then `ffmpeg` pulls just the audio
-track out into a clean WAV. Both files are kept and listed on that page;
-a **Separate stems** button sends the extracted audio through the exact
-same separation/transcription pipeline a regular upload uses.
+### Steps
 
-## Phase 3 (in progress): transcription to MIDI, and editing it
+```bash
+git clone https://github.com/swilsonmc/musicmod.git
+cd musicmod
+./scripts/install.sh
+```
 
-After separation finishes, every stem — including drums now — is
-converted into notes automatically (or on demand with a **Transcribe**
-button):
+The install script creates a private Python environment in `./venv` and
+installs everything into it; nothing outside the folder is touched. It takes
+a few minutes and uses about 1.7 GB of disk. Add `--gpu` if you have an NVIDIA
+graphics card with its drivers installed. (If you'd rather do it by hand, the
+script is short and every step is commented.)
 
-| Stem | Method | Why |
+### Start it
+
+```bash
+venv/bin/python -m app
+```
+
+Then open **http://127.0.0.1:8000/** in your browser. Stop it with Ctrl+C in
+that terminal. It only accepts connections from your own computer.
+
+The **first** song you separate also downloads the AI models (about 3 GB,
+once), so it starts a few minutes later than the ones after it.
+
+That's all the setup there is: with no settings file, musicmod keeps its
+files in `./storage` and its database in a single file there. See
+[Settings](#settings) to change that.
+
+## Using it
+
+1. **Upload a song** with the button at the top, or drag a file anywhere onto
+   the page. Most audio formats work (WAV, FLAC, MP3, OGG, M4A…); a video
+   file has its audio extracted first. Tick **Drum kit** and/or **Lead &
+   backing vocals** first if you want those extra splits.
+2. **Wait.** The page shows which model is running and how far it's got; a
+   yellow bar at the top shows the queue. You can close the page — work
+   continues — and come back. See [How long it takes](#how-long-it-takes).
+3. **Listen.** When it's done, the player shows one row per stem: waveform,
+   **Mute**, **Solo**, volume, and download links. **Play all** (or the space
+   bar) plays everything in sync; click any waveform to jump there. A stem
+   that has been split has a **▸ parts** button: unfold it to hear and see
+   its parts instead.
+4. **Look at the notes.** Under each transcribed stem is a piano roll. Click
+   empty space to add a note, drag to move or resize, Ctrl+drag to select
+   several, Delete to remove, Ctrl+Z to undo. **Save** keeps your edits;
+   **Synth** plays the notes alongside the real audio so you can judge them;
+   **MIDI ↓** downloads them.
+5. **More stems later.** The *Separation steps* list at the top of a song
+   shows what has been done to it and offers the rest — for example, split
+   the drum kit of a song you separated without it, or re-run a step after a
+   model upgrade.
+
+Other pages: **Archive** lists every song with timings; **Downloads** takes
+a YouTube link, fetches it with [yt-dlp](https://github.com/yt-dlp/yt-dlp),
+and lets you send the audio to separation.
+
+### From the command line
+
+```bash
+venv/bin/python -m app.cli songs           # every song, and the state of each step
+venv/bin/python -m app.cli queue           # what's running and waiting, and measured speeds
+venv/bin/python -m app.cli steps           # the steps and the model each one uses
+venv/bin/python -m app.cli queue-missing   # queue every missing or outdated step for every song
+venv/bin/python -m app.cli queue-missing drum_kit   # ...or just one kind
+```
+
+Run these from the musicmod folder. Queued work is done by the running app,
+one job at a time (start it first); queueing the same step twice is
+harmless.
+
+## How long it takes
+
+Separation is heavy number-crunching. Measured on the development laptop,
+a 2014 quad-core Intel Core i7-4910MQ with no usable graphics card, as
+minutes of work per minute of music:
+
+| Step | Model | Time per minute of song |
 |---|---|---|
-| other | [Basic Pitch](https://github.com/spotify/basic-pitch) (Spotify) | handles many simultaneous notes — chords, piano, strummed guitar |
-| vocals, bass | pYIN pitch tracking (librosa) | follows one melody line; fewer stray notes on single-voice parts |
-| drums | onset detection + a spectral-shape heuristic | kick/snare/hi-hat by where each hit's energy sits in the spectrum — **not a trained model, and not yet measured against ground truth; see HANDOFF.md** |
+| Vocals | Mel-Band Roformer (duality v2) | ≈ 6.6 min |
+| Drums, bass, guitar, piano, other | BS-Roformer SW | ≈ 8.8 min |
+| **Basic separation, total** | | **≈ 15 min** (a 4-minute song: about an hour) |
+| Drum kit (on by default) | MDX23C DrumSep | ≈ 10 min |
+| Lead & backing vocals (optional) | Mel-Band Roformer karaoke | ≈ 25 min with its default settings (see [MODELS.md](docs/MODELS.md#lead-and-backing-vocals)) |
+| Transcription to MIDI | | well under a minute |
 
-It's cheap: about a minute for a 4½-minute song, versus 81 minutes to
-separate it. Each transcribed stem gets a piano-roll strip aligned under
-its waveform, a **Synth** toggle that plays the detected notes alongside
-the real audio (the quickest way to judge how good the transcription
-is — drums get real-sounding synthesized kick/snare/hi-hat hits, not
-pitched beeps), and a **MIDI ↓** download. Notes are in real time, not
-snapped to a beat grid — tempo detection comes with notation export later.
+So a 4-minute song with the default settings (basic separation plus the
+drum kit) takes about an hour and a half on that laptop; a recent desktop
+processor should be several times faster (not measured here). Untick **Drum kit** when uploading, or
+set `AUTO_EXTRA_STEPS=` (empty), to skip the drum split: the drum MIDI then
+comes from a rougher method (see [MODELS.md](docs/MODELS.md#drum-kit)).
 
-**The piano roll is editable.** Click empty space to add a note (an
-instant preview sound plays so you can hear what you just did, even with
-nothing playing), drag to move or resize, Ctrl+drag to select several
-notes at once, Delete/Backspace to remove the selection, Ctrl+Z to undo.
-Each roll has its own zoom (🔍+/🔍−) for precise editing. Edits live in a
-local buffer — **Save** and **Revert** (to the left of each roll) commit
-them or throw them away; the caption always says which state you're in.
+The app measures every run and uses those timings to show an estimate next
+to each step's button. With a recent NVIDIA graphics card the same work takes
+seconds to a couple of minutes per song.
 
-**Playback is sample-accurate across stems**, driven by a single shared
-`AudioContext` clock (`app/static/audioengine.js`) rather than four
-independent `<audio>` elements, which is what four-stems-started-together
-used to drift apart from each other over time. Play all / Pause all /
-Stop all, a combined timecode, a seek bar aligned pixel-for-pixel with
-the waveforms beneath it, and a live timecode per stem — which now always
-agree, by construction, since every stem reads the same clock rather than
-reporting its own position.
+## How good the separation is
 
-`tests/smoke_transcription.py` checks the transcription wiring on
-synthetic audio with known notes: `venv/bin/python -m
-tests.smoke_transcription`. Real-music accuracy isn't measured yet for
-any of the three methods — that needs songs with real ground-truth MIDI.
+Most separation tools are compared by ear. musicmod's models were chosen by
+measuring them: [`stem-shootout/`](stem-shootout/) runs candidate models on
+songs whose artists released the **real original stems** (for remix
+contests, or under Creative Commons), and scores how close each model's
+output is to the real thing, using **SDR** (signal-to-distortion ratio, in
+decibels — the standard score in separation research; higher is better,
+every +3 dB is roughly half the leftover error, and 10 dB or more sounds
+clean).
 
-## Phase 1: the stem-separation model shootout
+Averages across the test songs where each model was scored:
 
-Before building any of the above, [`stem-shootout/`](./stem-shootout/)
-answers a narrower question: **which AI separation model is actually most
-accurate?**, measured against real ground truth rather than ear-balling
-it. Several artists have released both the official mixdown *and* the
-real multitrack stems for individual songs — a rare chance to score an
-AI model's separated output against the true original stems with
-[`museval`](https://github.com/sigsep/sigsep-mus-eval) (the SDR/ISR/SIR/SAR
-metric from the SiSEC/MDX separation challenges), instead of just
-listening and guessing.
+| Stem | Model musicmod uses | SDR | Runner-up | SDR |
+|---|---|---|---|---|
+| Vocals | Mel-Band Roformer duality v2 | **5.3** (11.6 on the clearest song) | Demucs v4 ft | 3.3 |
+| Drums | BS-Roformer SW | **18.3** | Demucs v4 6-stem | 13.9 |
+| Bass | BS-Roformer SW | **15.5** | Demucs v4 6-stem | 12.1 |
+| Guitar | BS-Roformer SW | **11.4** | Demucs v4 6-stem | 5.0 |
+| Piano | BS-Roformer SW | **9.4** | Demucs v4 6-stem | 3.1 |
 
-The test catalog (see [`stem-shootout/README.md`](./stem-shootout/README.md)
-for the full writeup of each, and [`LEADERBOARD.md`](./stem-shootout/LEADERBOARD.md)
-for the cross-song results):
+(BS-Roformer SW's averages were measured when it ran through a separate
+program. musicmod now runs it through audio-separator, which scored higher
+on 5 of 6 stems on the one song measured both ways.)
 
-- **Nine Inch Nails — "Discipline"** (*The Slip*, CC-licensed) — real
-  official mixdown *and* real official multitrack stems, including 2
-  separate vocal harmony layers.
-- **Radiohead — "Nude"** (*In Rainbows*) — 5 official remix-contest stems,
-  solo falsetto vocal.
-- **Linkin Park & Steve Aoki — "A Light That Never Comes"** — 8 official
-  stems with separate lead and backing vocal tracks, the clearest
-  vocal-harmony test case in the set.
-- **Bon Iver — "Perth"** — official stems from the 2012 "Stems Project,"
-  pulled out of a ~2GB full-album zip without downloading the rest. Kept
-  in the catalog for variety and the tooling it drove, but excluded from
-  the leaderboard averages — its raw tracks turned out not to be
-  gain-staged consistently with the mixdown, a real finding documented
-  in detail in `stem-shootout/README.md`.
+The full tables, the songs, and what didn't work are in
+[`docs/MODELS.md`](docs/MODELS.md) and
+[`stem-shootout/LEADERBOARD.md`](stem-shootout/LEADERBOARD.md).
 
-Results so far aren't a one-model answer: the best model for isolating
-vocals is not the best model for everything-but-vocals, and for the full
-4-stem split, Demucs's cheaper base model currently beats its own
-fine-tuned variant on 2 of 3 stems. See `stem-shootout/README.md`'s
-"What this actually tells us" for the full picture, including a real bug
-that was found and fixed mid-shootout.
+## Settings
 
-Test audio is downloaded locally and never committed to this repo (see
-`.gitignore`) — some of it is ordinary copyrighted commercial material
-whose *stems* happen to have been officially released for remixing, which
-doesn't make it redistributable. Only the harness code and each song's
-small `config.json`/`reference_mapping.json` are tracked in git.
+Everything is optional. To change something, copy `.env.example` to `.env`
+in the project folder and edit it; [`.env.example`](.env.example) explains
+every setting. The ones people most often want:
 
-## What's next: more than four stems?
+| Setting | Default | What it does |
+|---|---|---|
+| `STORAGE_ROOT` | `./storage` | Where uploads, stems, MIDI and the database go. |
+| `MUSICMOD_MODEL_DIR` | `./storage/models` | Where the downloaded AI models (≈3 GB) are kept. |
+| `MYSQL_HOST` (+ `MYSQL_DATABASE`, `MYSQL_USER`, `MYSQL_PASSWORD`) | not set → SQLite | Use a MySQL/MariaDB database instead of the built-in SQLite file. |
+| `AUTO_EXTRA_STEPS` | `drum_kit` | Extra splits every upload gets without asking: `drum_kit`, `vocal_layers`, both (comma-separated), or empty for none. |
+| `VOCAL_MODEL`, `INSTRUMENTAL_MODEL`, `DRUM_KIT_MODEL`, `VOCAL_LAYERS_MODEL` | see [`docs/MODELS.md`](docs/MODELS.md) | Which model does each step. Any name from `venv/bin/audio-separator --list_models`. |
+| `JOB_NICENESS` | `10` | How politely separation shares the CPU (0 = normal priority, 19 = lowest). |
 
-"Other" is a catch-all: on "Noah's Dove," piano and guitar both land in
-it together. The open research question — written up in detail in
-`HANDOFF.md` — is how far past four stems separation can realistically
-go: piano and guitar apart, lead vocal apart from backing harmonies, and
-(the stretch goal) something like Queen's "Bohemian Rhapsody" split into
-as many layers as the technology allows.
+The settings file can live elsewhere (handy when the project folder is a
+public git checkout): put its path in the environment variable
+`MUSICMOD_ENV_FILE`.
 
-## Repo layout
+## Running it as a service
 
-```
-HANDOFF.md               full project vision, architecture decisions, status, next tasks
-CLAUDE.md                local-machine setup notes (read automatically by Claude Code)
-CONTRIBUTING.md          how to add a new song to the shootout, and general workflow
-LICENSE                  MIT, for the code in this repo — not for any third-party test audio
-requirements.txt         Python dependencies for the app (includes the shootout's)
-app/                     FastAPI backend (separation, transcription) + static HTML/JS player and archive
-tests/                   smoke tests that drive the real app code on synthetic audio
-deploy/                  systemd user units + the script that installs them
-stem-shootout/           Phase 1: the model-accuracy validation harness
-  LEADERBOARD.md          auto-generated cross-song model comparison (see CONTRIBUTING.md)
-  scripts/                 separation runner, reference alignment, museval scoring,
-                            plus utilities for adding new songs (see CONTRIBUTING.md)
-  data/songs/<slug>/      per-song config + real audio (gitignored) + results
+On Linux you can have musicmod run in the background instead of in a
+terminal window:
+
+```bash
+deploy/install-user-services.sh              # then: systemctl --user start musicmod
+deploy/install-user-services.sh --at-login   # ...or start it every time you log in
 ```
 
-## Ground rules
+This sets up a systemd *user* service: it runs as you, needs no
+administrator rights, and its output goes to `storage/logs/server.log`.
+`--help` lists the other options.
 
-- **Private, personal use.** This isn't built to publish or distribute
-  separated stems of copyrighted songs, or any AI-voice-cloned vocals.
-- **Everything is free/open-source software run on your own hardware** —
-  no required paid services. See `HANDOFF.md` for the specific tools and
-  why each was chosen.
+## Project layout
 
-## Contributing
+```
+app/                    the web app
+  main.py                 web server: pages and the JSON API the browser uses
+  jobs.py                 the job queue and the background worker that runs it
+  separation.py           the separation steps and how each model is run
+  transcription.py        stems → MIDI (Basic Pitch, pYIN)
+  drum_transcription.py   drums → MIDI (per kit piece, or a fallback for unsplit drums)
+  youtube.py              YouTube downloads and audio extraction (yt-dlp, ffmpeg)
+  db.py, config.py        database (SQLite or MySQL) and settings
+  cli.py                  the command-line tools above
+  static/                 the browser side: player, piano roll, waveform, audio engine
+stem-shootout/          the measurement harness that chose the models (its own README)
+docs/                   architecture, model choices, research log, screenshots
+deploy/                 the optional systemd service
+scripts/install.sh      one-time setup
+tests/                  quick checks that run the real code on synthetic audio
+```
 
-Adding a song to the shootout, or picking up development locally? See
-[`CONTRIBUTING.md`](./CONTRIBUTING.md) and [`HANDOFF.md`](./HANDOFF.md)
-respectively — both are written for whoever (human or AI agent) picks
-this up next, not just the original author.
+## Limitations
+
+Honest expectations, so nothing comes as a surprise:
+
+- **It's slow without a graphics card**: about an hour for a typical song on
+  a laptop CPU, more with the extra splits.
+- **Separation isn't perfect.** Expect some bleed — a little cymbal in the
+  vocals, a little voice in the guitar — especially on dense mixes. Guitar
+  and piano are the hardest; anything that isn't drums, bass, vocals, guitar
+  or piano (strings, synths, horns) lands in "other".
+- **Transcription is a starting point, not sheet music.** It works best on
+  clean, exposed parts; chords in a busy "other" stem come out messy. Notes
+  are in real time, not snapped to bars and beats.
+- **Lead vs backing vocals** works when the backing vocals are clearly
+  separate voices; doubled or tightly stacked harmonies are hard to pull
+  apart.
+
+## Further reading
+
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — how the code fits together.
+- [`docs/MODELS.md`](docs/MODELS.md) — which models, why, and how to try others.
+- [`stem-shootout/README.md`](stem-shootout/README.md) — how models are measured, and how to add a test song.
+- [`CONTRIBUTING.md`](CONTRIBUTING.md) — working on the code.
+- [`docs/RESEARCH_LOG.md`](docs/RESEARCH_LOG.md) — the project's full history and design reasoning, in order.
+
+## License and legal notes
+
+The code in this repository is under the [MIT License](LICENSE).
+
+That covers the code only. No audio is included in this repository, and
+nothing here grants rights to anyone's music. Separating a song you own for
+your own listening, practice or study is the intended use; publishing
+separated stems of someone else's recording, or using them in a release,
+needs the rights holder's permission. The AI models are made by other people
+and downloaded from their authors on first use; each has its own license,
+and some allow only non-commercial use. The test songs referenced by the
+stem shootout remain under their own licenses, noted per song in
+`stem-shootout/data/songs/*/config.json`.

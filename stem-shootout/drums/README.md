@@ -70,7 +70,9 @@ What this says:
   ring for a long time and bleed into every other part; there are also
   few of them in these recordings (19 hits), so the number is rough.
 
-DRUM_OVERLAP_SECTION
+The drum-kit model's default looks at each moment through 4 overlapping
+windows. Halving that (`DRUM_KIT_OVERLAP=2` in musicmod's settings) halves
+its run time; its effect on these scores is being measured.
 
 ## Re-running it
 

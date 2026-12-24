@@ -19,13 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
----
-
-This license covers the CODE in this repository only. It does not cover,
-and does not grant any rights to, third-party audio test material: none
-is committed to this repository (see .gitignore), and where this project's
-documentation references official stem/multitrack releases by other
-artists for testing purposes, those files remain under their own original
-license or terms (noted per-song in stem-shootout/data/songs/*/config.json)
-and are not relicensed by anything here.

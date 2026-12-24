@@ -1,119 +1,20 @@
-> **Where things stand (2026-10-05):** development moved to the owner's
-> local machine on 2026-10-04 and Phase 2's first slice is working there —
-> see "Phase 2 status" and "Next research task" near the end of this file.
-> **Two sessions now push to this branch** (the local machine and a cloud
-> session): `git pull` before starting work, and push what you finish so
-> the other side can see it. The local-setup steps immediately below are
-> historical; `CLAUDE.md` describes the current local setup.
+# musicmod — research log
 
-# musicmod — project handoff
+This is the project's working diary, oldest entry first: the original
+vision, each design decision with the reasoning behind it, every measurement
+as it was made, and the dead ends. It was written for whoever picks the
+project up next — person or AI agent — so it is long and detailed.
 
-This file is meant to be the first message in a **new local Claude Code
-session**, opened on this same repo/branch (`claude/festive-euler-4x5thj`)
-on your Linux Mint machine. It captures the full project vision, the
-decisions already made, what's built, and exactly what's blocked and why,
-so you don't have to re-explain any of this from scratch.
+It is **history, not instructions.** Details in older entries (the hardware,
+file paths, which model is in use) may have changed since. For how things
+are now, read [`README.md`](../README.md),
+[`ARCHITECTURE.md`](ARCHITECTURE.md) and [`MODELS.md`](MODELS.md). The newest
+entry is at the end.
 
-Started in a cloud Claude Code session (to use a $100 Anthropic credit tied
-to connecting a GitHub repo); moving to local from here on because the
-later phases need `/var/www`, your actual MySQL/PHP stack, persistent
-storage, and testing on your real (low-performance) hardware — none of
-which the cloud container has.
-
-## Setting up the local session, step by step
-
-One clarification first: **Claude Code's dedicated desktop GUI only ships
-for Mac and Windows** — there isn't a Linux build of that specific app.
-On Linux, the real equivalent (same product, same capabilities, just a
-terminal instead of a window) is the `claude` CLI. If you specifically
-want the Claude *Desktop* app (the general chat app, which does run on
-Linux) involved too, that's possible via a linking feature covered in
-step 5 below — but the CLI is what actually does the work either way.
-
-### 1. Install the Claude Code CLI
-
-```bash
-npm install -g @anthropic-ai/claude-code
-```
-
-(Needs Node.js installed first — `sudo apt install nodejs npm` on Mint if
-you don't have it. If this exact package name has changed by the time
-you read this, check docs.claude.com/claude-code for the current install
-command rather than assuming this one still works.)
-
-### 2. Clone the repo into `/var/www`
-
-`/var/www` is usually owned by `root`/`www-data`, so a plain `git clone`
-there as your normal user will likely fail on permissions:
-
-```bash
-sudo mkdir -p /var/www/musicmod
-sudo chown "$USER":"$USER" /var/www/musicmod
-git clone https://github.com/swilsonmc/musicmod.git /var/www/musicmod
-cd /var/www/musicmod
-git checkout claude/festive-euler-4x5thj
-```
-
-(Adjust the branch name if later work has moved to a new one — check
-`git branch -a` after cloning, or look at the repo on GitHub, if this
-exact name is stale by the time you read it.)
-
-### 3. Set up git push credentials, so local commits actually reach GitHub
-
-The user explicitly wants this local session's code and commits to keep
-landing on GitHub, the same way this cloud session's did — that needs
-git to be authenticated locally, which a fresh clone isn't by default.
-Simplest path, using the GitHub CLI:
-
-```bash
-sudo apt install gh    # or see cli.github.com for other install methods
-gh auth login          # interactive — follow the browser login flow
-gh auth setup-git      # wires that login into git's credential helper
-```
-
-Verify it worked with a harmless no-op push, e.g. `git push` right after
-a commit with no changes should just say "Everything up-to-date" rather
-than prompting for a username/password it then rejects.
-
-### 4. Start the session in that directory
-
-```bash
-cd /var/www/musicmod
-claude
-```
-
-Then, as your first message, tell it to read this file:
-
-> Read HANDOFF.md and continue from where it leaves off.
-
-That gives it the full project context — vision, decisions made, current
-phase status — without you having to re-explain any of it.
-
-### 5. (Optional) Drive it from the Claude Desktop app instead of a terminal
-
-If you'd rather watch/drive this from the Claude Desktop app's window
-instead of a bare terminal: install the Desktop app (Linux build from
-claude.ai/download, if one's available at the time — check), then from a
-terminal **in `/var/www/musicmod`** run:
-
-```bash
-claude remote-control
-```
-
-That links this local folder's session into the Desktop app's Code
-interface, so you get the GUI experience while the actual work still
-happens against your real local filesystem and git repo, not a cloud
-container.
-
-### 6. Keep committing and pushing as you go
-
-Nothing automatic pushes code for you — that's a deliberate safety
-behavior, not a gap. Ask the local session to commit and push after
-meaningful chunks of work (it already knows to do this from this repo's
-own conventions, visible in its git history), or do it yourself with
-plain `git add`/`commit`/`push`. If `git status` ever wants to stage an
-audio file, stop — check `.gitignore` before committing, audio should
-never land in this repo.
+(Until December 2026 this file was `HANDOFF.md` at the top of the
+repository. Its opening section, step-by-step instructions for setting up
+the original Claude Code session on the owner's machine, was removed then
+as obsolete; it is still in the git history.)
 
 ## The vision
 
@@ -1769,3 +1670,135 @@ confirms `separate_upload()` dispatches each model through the right path
 and assembles guitar/piano into its stems dict. Full frontend wiring (the
 decoded-AudioBuffer fetch/fallback, and the stagger fix) verified against
 the real JS via the now-usual stub-server Playwright harness.
+
+## Fresh-eyes review: a job queue, more stems, measured drum MIDI, installable by anyone (2026-12-24)
+
+The owner asked for a deep second look at the whole project: an honest
+assessment, tools we had missed, code that could be faster, ways to split
+songs into more stems, re-running the songs already in the system with
+whatever is better now, and a GitHub repository a stranger could install
+from. Done in one long local session on the dev laptop (the faster
+`mintbox` was unreachable all day).
+
+### What the review found
+
+- **The measuring was the strongest part and stayed that way.** Choosing
+  models by SDR against real stems caught real bugs and overturned
+  plausible-sounding conclusions more than once.
+- **The app had grown around one machine.** The systemd units had this
+  laptop's paths in them; the instrument model ran through a second
+  virtualenv (`tools/bsr_venv`) found by prepending to `PATH`; the player
+  loaded WaveSurfer from a CDN, which downloaded and decoded every stem a
+  second time and stopped the page working offline; there was no install
+  route for anyone else, and the README was this diary.
+- **Work could be lost.** A separation was a request-scoped thread: a
+  restart, a logout or a crash lost it, and there was no way to add a step
+  to a song already done except re-uploading.
+- **Drum MIDI had never been measured.** It was an onset detector on the
+  mixed drum stem with a kick/snare/hat guess from spectral shape.
+- **CPU time is the real constraint**: about an hour per song for the base
+  separation, and each extra step costs another 30-60 minutes.
+
+### What changed (code)
+
+- **Separation is a set of named steps** (vocals, instruments, and the
+  optional drum_kit and vocal_layers splits) **run by a job queue stored in
+  the database**, one job at a time, resumed after a restart. Each model
+  run writes `manifest.json` plus `source.json` (input file signature,
+  model, extra arguments) so a re-run of an identical step is skipped.
+  Every stem records its step and model; a step whose model differs from
+  the configured one shows as **outdated**, with a button to re-run it.
+  `python -m app.cli` lists songs, the queue and steps, and queues every
+  missing or outdated step for every song.
+- **SQLite by default** when no MySQL settings exist, relative paths
+  resolved against the repo, `python -m app` to start,
+  `scripts/install.sh` (CPU PyTorch unless `--gpu`; checks Python,
+  ffmpeg and, after a fresh-clone test failed without one, a C compiler),
+  systemd units generated from templates for wherever the project lives.
+- **audio-separator 0.49.2 ships BS-Roformer SW itself**, so the separate
+  `bs-roformer-infer` path (and `bsr_venv`) is gone from app and shootout.
+- **Player**: its own canvas waveforms drawn from the audio engine's
+  buffers (no CDN, one download and decode per stem); split stems fold
+  under their parent and play *instead of* it when unfolded; a
+  separation-steps panel; a queue banner; drum rolls with named lanes,
+  tom and cymbal voices, real drum samples fetched only for drums in use;
+  per-stem WAV download; static files sent `no-cache` so an update isn't
+  masked by a cached old script.
+- **Drum MIDI from the drum-kit split**: one note per hit found in each kit
+  piece's own stem, with two bleed gates (per part, and kit-wide), tuned on
+  MDB Drums (below).
+- `DRUM_KIT_OVERLAP` setting (audio-separator's `--mdxc_overlap` for the
+  drum-kit model).
+
+### Measurements
+
+**BS-Roformer SW: audio-separator's packaging vs bs-roformer-infer**, same
+weights, A Light That Never Comes (6-stem references), SDR dB:
+
+| | vocals | drums | bass | guitar | piano | other |
+|---|---|---|---|---|---|---|
+| audio-separator (`BS-Roformer-SW.ckpt`) | **11.22** | **16.10** | **9.58** | **4.02** | 2.46 | **2.06** |
+| bs-roformer-infer (`bs_roformer_sw`) | 9.23 | 14.41 | 3.32 | 0.00 | **4.18** | -0.00 |
+
+Why is not established; audio-separator 0.49 changed how Roformer chunks
+are windowed and overlapped, which may be part of it. The app now uses it; the
+shootout's other SW songs are being re-scored with it.
+
+**Vocal models**, same song (vocals SDR dB): duality v2 11.64 (in use);
+Kim's and becruily's Mel-Band Roformers still running. BS-Roformer SW's own vocal output scores 11.22, within
+0.4 dB of the dedicated model: if that held across songs, dropping the
+separate vocal pass would save about 40% of every song's time. One song
+is not enough to act on (Nude and Discipline, the other songs with real
+vocal stems, have no audio on this laptop).
+
+**Lead vs backing vocals** (new `vocal_layers_eval.py`), A Light That Never
+Comes, input = the real lead + backing vocal tracks summed, SDR dB:
+
+| | lead | backing |
+|---|---|---|
+| no split (lead = everything) | 3.48 | -0.01 |
+| centre vs sides | 3.33 | -0.03 |
+| karaoke model (becruily), overlap 8 and 2 | still running | |
+
+The centre/sides baseline does nothing here: this song's backing vocals
+are mixed in the centre too. (museval refuses an estimate whose channels
+cancel at every sample, which side signals do; the script adds a -120 dB
+noise floor.)
+
+**Drum MIDI** (new `drum_eval.py`, MDB Drums, 50 ms window), first 6 of 23
+recordings split, 1,630 labelled hits:
+
+| method | F | precision | recall |
+|---|---|---|---|
+| old: onset detector on the mixed drum stem | 0.32 | 0.38 | 0.28 |
+| kit split, gate 30 / floor 40 (first guess) | 0.69 | 0.64 | 0.75 |
+| kit split, gate 30 / floor 30 (now the default) | 0.74 | 0.75 | 0.73 |
+
+Held out: tuned on odd tracks (30/30) and scored on even, F 0.84 vs the old
+method's 0.47; tuned on even (20/25) and scored on odd, 0.65 vs 0.26. The
+old method finds almost no snares (F 0.02) and no toms or cymbals at all.
+The part gate stops mattering above 30 dB; the kit floor is what counts.
+Drum-kit model at overlap 2 instead of its default 4 (half the time): still running.
+
+### Other tools looked at
+
+- **DeFormer** (Meta FAIR, released this month; CC BY-NC 4.0 weights on
+  Hugging Face): 12 stems including strings, wind, keys, pitched
+  percussion and sound effects, the parts that all land in "other" today.
+  Authors' MoisesDB figures for the larger model are modest on exactly
+  those (strings 2.4 dB, keys 1.9, wind 5.0) and its small model needs
+  about 140 s per 4 s of audio on a desktop CPU. Worth measuring on
+  mintbox as an optional step that splits "other"; the Freesound mix C
+  song (violin, alto sax) is the catalog's only string/wind ground truth.
+- **SAM Audio** (Meta, December 2025, text-prompted): independent tests put
+  it clearly behind dedicated separators for instruments.
+- **audio-separator's catalogue**: male/female voice splitters, reverb
+  removal, crowd removal, and ensemble presets (+~0.4 dB for 2-3× the time,
+  not worth it on a CPU). No strings, wind or brass models.
+
+### Re-running the songs already in the system
+
+13 songs separated with the old 4-stem model were queued for the
+`instruments` step (adds guitar and piano, better drums/bass/other). The
+first ones finished during the session with six stems and six MIDI tracks
+each; the queue was still working through the rest when this was written.

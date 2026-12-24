@@ -1,129 +1,112 @@
-# musicmod — project notes
+# musicmod — notes for coding agents on the maintainer's machine
 
-Loads in addition to `/var/www/CLAUDE.md` (the machine-wide file, not in this
-repo) for any session working in this directory. See `HANDOFF.md` for the
-project vision, architecture decisions, and phase 1 results — this file only
-covers facts specific to running the project locally.
+Read automatically by Claude Code for any session working in this folder, in
+addition to `/var/www/CLAUDE.md` (the machine-wide file, not in this repo).
+**Someone setting musicmod up on their own computer should read
+[`README.md`](README.md) instead**: nothing here is needed for that.
 
-## Layout
+How the code works is in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md),
+model choices in [`docs/MODELS.md`](docs/MODELS.md), the history and reasoning
+in [`docs/RESEARCH_LOG.md`](docs/RESEARCH_LOG.md). This file only records facts
+about *this* machine that the code can't tell you.
 
-This repo (`/var/www/musicmod`) is public on GitHub and holds **code only**.
-Secrets, user uploads, generated audio/MIDI, and backups live outside it, at
-`/var/www/projects/musicmod/` (not a git repo, never pushed):
+## Layout on this machine
+
+This repo (`/var/www/musicmod`) is **public on GitHub** and holds code only.
+Settings, uploads, generated audio/MIDI, models, datasets and backups live
+outside it, at `/var/www/projects/musicmod/` (not a git repo, never pushed):
 
 ```
-/var/www/musicmod/            this repo — code, public
+/var/www/musicmod/              this repo — code, public
 /var/www/projects/musicmod/
-├── .env                      MySQL + LLM API keys, mode 0600 — see .env.example in this repo for the var names
-├── control/                  start/stop request file written by the dashboard (see "Running the server")
-├── storage/
-│   ├── uploads/               user-submitted songs
-│   ├── stems/                 separated stem output
-│   ├── models/                downloaded AI model files (~1.7 GB; NOT /tmp, which reboots wipe)
-│   ├── midi/                  transcribed/edited MIDI
-│   ├── downloads/             yt-dlp video + ffmpeg-extracted audio per YouTube download (one UUID folder each)
-├── tools/bsr_venv/           research-only venv for bs-roformer-infer (stem-shootout's `bs_roformer_sw` model)
-│   └── logs/server.log        everything the server and audio-separator print
-└── backups/                  mysqldump output — see /var/www/CLAUDE.md "Backups"
+├── .env                        settings + MySQL password, mode 0600 (variable names: .env.example)
+├── control/                    start/stop request file written by the dashboard
+├── storage/                    STORAGE_ROOT
+│   ├── uploads/ stems/ midi/ downloads/
+│   ├── models/                 downloaded model weights (~3.7 GB)
+│   └── logs/server.log         everything the server and audio-separator print
+├── datasets/mdb_drums/         MDB Drums (CC BY-NC-SA 4.0), drum-transcription ground truth
+├── tools/                      research-only venvs (keep them here, never in /tmp)
+└── backups/                    mysqldump output — see /var/www/CLAUDE.md "Backups"
 ```
 
-Load `.env` relative to that path, not relative to this repo — the two
-directories are siblings only by convention (both named `musicmod`), not
-nested.
+The app finds `.env` through `MUSICMOD_ENV_FILE`, which the installed
+systemd unit sets. A one-off command outside the service must set it too, or
+it silently gets the defaults (an empty SQLite database inside the repo):
 
-## System dependencies
+```bash
+MUSICMOD_ENV_FILE=/var/www/projects/musicmod/.env venv/bin/python -m app.cli songs    # or: queue, steps, queue-missing
+```
 
-`ffmpeg` must be installed system-wide (`sudo apt install ffmpeg`) —
-`audio-separator` shells out to it directly and fails without it on PATH.
-Not pip-installable; it's a system package, not a Python one. `app/youtube.py`
-also shells out to it directly, to pull the audio track out of a downloaded
-video.
+Stems, test songs and model files are **excluded from the daily backup**
+(see `/var/www/CLAUDE.md`); uploads, MIDI, the database and datasets are in it.
 
-There's an unrelated, older `yt-dlp` at `/usr/bin/yt-dlp` (an apt package,
-root-owned, version 2024.04.09) — not this project's and not touched by it.
-This project's own copy lives in `musicmod/venv/`, kept current by
-`ensure_ytdlp_updated()` (a real `pip install --upgrade` before every single
-download, not just at install time — YouTube changes often enough that a
-stale yt-dlp is the most common way this kind of tool breaks). The systemd
-service's `PATH` (see "Running the server" below) already puts the venv
-first, so the bare `yt-dlp` command in `app/youtube.py` resolves to the
-current one in production; a manual test from an interactive shell needs
-`PATH=/var/www/musicmod/venv/bin:$PATH` set first, or it'll silently hit the
-old system one instead and fail confusingly (`--js-runtimes: no such option`).
+## Hardware
 
-YouTube increasingly requires solving a small JS "challenge" to unlock every
-format; `app/youtube.py` points yt-dlp at the system's Node (`/usr/bin/node`,
-already present, already on the service's `PATH` — no new dependency) via
-`--js-runtimes node:...` plus `--remote-components ejs:github` (yt-dlp's own
-official challenge-solver component, fetched from their GitHub releases, not
-a third-party script). Without both flags, some downloads emit a `n
-challenge solving failed` warning and may be missing the best-quality format.
+Lenovo ThinkPad W541: Intel Core i7-4910MQ (4 cores / 8 threads, AVX2),
+27 GB RAM, 2 GB swap, **a spinning hard disk** (slow under parallel IO —
+loading a 1.7 GB model can take minutes while another job runs). Its NVIDIA
+Quadro K2100M is a Kepler card that current PyTorch no longer supports, so
+everything runs on the CPU. Run CPU-heavy research on `mintbox` when it is
+reachable (`ssh mintbox`; it was offline on 24 Dec 2026). Two heavy models at
+once roughly halve each one's speed and fill the swap: run one at a time.
+Measured speeds are in README.md, "How long it takes"; the app records every
+run in the `model_runs` table.
 
 ## Python environment
 
-Own venv at `musicmod/venv/` (gitignored, not shared with the other two
-venvs on this machine — `audio-separator` pulls in PyTorch and other heavy,
-version-sensitive deps that don't belong growing a shared environment).
+Own venv at `venv/` (git-ignored; not one of the shared venvs in
+`/var/www/CLAUDE.md`). Create or update it with `scripts/install.sh`, which
+installs the CPU build of PyTorch first and basic-pitch with `--no-deps`
+(why: comments in that script and in `requirements.txt`).
 
-```bash
-/var/www/musicmod/venv/bin/python
-```
-
-Install/update deps with that venv's `pip` from the top-level `requirements.txt`
-(which includes `stem-shootout/requirements.txt`). **Install PyTorch from the
-CPU index first** (`pip install torch torchvision --index-url
-https://download.pytorch.org/whl/cpu`): this laptop has only an Intel iGPU, and
-a plain install pulls the CUDA build — ~5 GB of unusable NVIDIA libraries.
-Then `pip install --no-deps basic-pitch==0.4.0` — its declared TensorFlow
-dependency doesn't exist for Python 3.12; it runs on its bundled ONNX model.
-
-**Research tools get their own venv under `/var/www/projects/musicmod/tools/`,
-never the session scratchpad.** The scratchpad lives in `/tmp`, which this
-machine clears on reboot: a reboot on 2026-10-28 wiped the BS-RoFormer and
-MuScriptor test venvs and the BabySlakh dataset mid-research. Downloaded
-model *weights* survive in `~/.cache/` (e.g. `~/.cache/bs-roformer-infer/`,
-`~/.cache/huggingface/`). To run the shootout with `bs_roformer_sw`, put both
-venvs on PATH:
-`PATH=/var/www/musicmod/venv/bin:/var/www/projects/musicmod/tools/bsr_venv/bin:$PATH`.
-
-Smoke test for transcription (synthetic audio, real code):
-`venv/bin/python -m tests.smoke_transcription`.
-
-**Don't try `madmom` or `omnizart` for drum transcription** — both dead
-ends on this machine (unmaintained APIs removed from Python/numpy years
-ago, and a TensorFlow version with no Python 3.12 build, respectively).
-Full story in HANDOFF.md's Phase 3 addendum. Drums use a from-scratch
-onset+spectral heuristic (`app/drum_transcription.py`) instead.
+**Don't try `madmom` or `omnizart` for drum transcription**: both dead ends
+on Python 3.12 (removed numpy APIs; a TensorFlow with no 3.12 build). Story in
+the research log, Phase 3 addendum. Drum MIDI comes from the drum-kit split
+instead (`app/drum_transcription.py`, measured in
+`stem-shootout/drums/README.md`).
 
 ## Database
 
-MySQL database `musicmod_dev`, scoped user `musicmod_app` (not root — see
-`/var/www/CLAUDE.md` MySQL section for why). Credentials are in `.env`
-(`MYSQL_HOST`/`MYSQL_DATABASE`/`MYSQL_USER`/`MYSQL_PASSWORD`).
+MySQL database `musicmod_dev`, user `musicmod_app` (credentials in `.env`).
+The code also runs on SQLite, which is what a fresh clone uses.
 
-MySQL 8.0.46 here rejects `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` as a
-syntax error; `app/db.py` adds later columns by catching "duplicate column"
-(errno 1060) instead. Follow that pattern for new columns.
+MySQL 8.0 here rejects `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`, so
+`app/db.py` adds later columns by ignoring the "duplicate column" error.
+Follow that pattern for new columns, and dump the database first
+(`/var/www/CLAUDE.md`, "Backups").
 
 ## Running the server
 
-FastAPI on `http://127.0.0.1:8000`, run by a **systemd user service**
-(`musicmod.service`, runs as swilsonmc, no root) — not Apache, no PHP.
-Unit files live in `deploy/`; `deploy/install-user-services.sh` copies them to
-`~/.config/systemd/user/`. **Re-run that script after editing anything in
-`deploy/`** — the installed copies don't update themselves.
+FastAPI on `http://127.0.0.1:8000`, run by the systemd **user** service
+`musicmod.service` (as swilsonmc; not Apache, no PHP). Its unit is generated
+from `deploy/*.in`; after changing anything in `deploy/`, regenerate it with:
 
-- It never starts at boot or login (no `[Install]` section) — the user wants
-  to start it by hand. Start/stop from the `/var/www` dashboard
-  (`http://localhost/`, musicmod card), or `systemctl --user start|stop musicmod`.
-- The dashboard runs as www-data and can't manage a user service, so it writes
-  `start`/`stop` to `projects/musicmod/control/request`; `musicmod-control.path`
-  (enabled, starts at login, costs nothing) sees the write and runs
-  `deploy/musicmod-control.sh`, which calls systemctl.
-- User services stop when swilsonmc logs out (linger is off) — that kills any
-  running separation. The next startup marks such jobs as interrupted.
-- **After changing app code: `systemctl --user restart musicmod`.** Don't also
-  launch uvicorn by hand from a session — it would fight the service for port 8000.
-- Restarting kills any separation in progress. Check `/api/uploads` for
-  `processing` jobs first; a real song can take over an hour.
+```bash
+deploy/install-user-services.sh --env-file /var/www/projects/musicmod/.env --control-dir /var/www/projects/musicmod/control
+```
+
+- It never starts at boot or login (Scott starts it when he wants it), from
+  the `/var/www` dashboard's musicmod card or `systemctl --user start musicmod`.
+- The dashboard runs as www-data, which can't manage a user service, so it
+  writes `start`/`stop` into `control/request`; `musicmod-control.path` sees
+  the write and runs `deploy/musicmod-control.sh`, which calls systemctl.
+- **After changing app code: `systemctl --user restart musicmod`.** Never
+  also launch uvicorn on port 8000 by hand; it would fight the service. For a
+  test copy use another port, a scratch `STORAGE_ROOT` and
+  `MUSICMOD_ENV_FILE=/dev/null` (SQLite).
+- Restarting is safe for the job queue: jobs live in the database, and an
+  interrupted one is re-queued at startup. But the model that was running
+  starts that step over, which can be an hour of CPU. Check what's running
+  first: `curl -s 127.0.0.1:8000/api/jobs`.
+- User services stop when swilsonmc logs out (linger is off): a separation
+  in progress stops then, and resumes at the next start.
 - Logs: `projects/musicmod/storage/logs/server.log` (append-only).
+
+## YouTube downloads
+
+`app/youtube.py` runs yt-dlp as `venv/bin/python -m yt_dlp`, upgrading it
+first on every download (YouTube breaks old versions often). There is an
+unrelated, older `/usr/bin/yt-dlp` from apt; it is never used. The system's
+Node (`/usr/bin/node`) solves YouTube's JavaScript challenges via
+`--js-runtimes`; without Node, some formats are missing.
