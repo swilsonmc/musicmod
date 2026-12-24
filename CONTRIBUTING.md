@@ -1,11 +1,46 @@
 # Contributing
 
-This covers the recurring, mechanical parts of working on this repo —
-written for whoever (human or AI agent) picks this up next. For the
-project's vision, architecture decisions, and current status, read
-[`HANDOFF.md`](./HANDOFF.md) first; this file is deliberately narrower.
+Thanks for looking. This file covers the practical side of working on
+musicmod: setting up for development, checking a change, and the
+step-by-step recipe for adding a test song to the model shootout. For how
+the code fits together read [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md);
+for why things are the way they are, [`docs/RESEARCH_LOG.md`](docs/RESEARCH_LOG.md).
 
-## Adding a new song to the stem-separation shootout
+## Working on the app
+
+Set up as in the [README](README.md#install) (`./scripts/install.sh`). Then:
+
+- **Run a throwaway copy** while you work, so your real songs aren't
+  touched: a scratch storage folder and port, and no settings file (so it
+  uses a fresh SQLite database). Point it at your existing model folder to
+  avoid re-downloading 3 GB:
+
+  ```bash
+  MUSICMOD_ENV_FILE=/dev/null STORAGE_ROOT=/tmp/musicmod-dev \
+  MUSICMOD_MODEL_DIR=$PWD/storage/models venv/bin/python -m app --port 8010
+  ```
+
+  A 10–20 second clip of a song goes through every step in minutes even
+  on a CPU (`ffmpeg -ss 60 -t 12 -i song.ogg clip.ogg`).
+- **Check syntax** of everything you touched before trying it:
+  `venv/bin/python -m py_compile app/*.py` and, for the browser code,
+  `node --check app/static/player.js` (any file).
+- **Quick tests** that drive the real code on synthetic audio:
+  `venv/bin/python -m tests.smoke_transcription` (MIDI transcription) and
+  `cd stem-shootout/scripts && ../../venv/bin/python smoke_test.py`
+  (alignment and scoring).
+- **Changing the database:** add new columns to `ADD_COLUMNS` in
+  `app/db.py` (they're added on the next start, for SQLite and MySQL
+  alike); new tables go in `SCHEMA`.
+- **Adding a separation step:** add a `Step` to `STEPS` in
+  `app/separation.py` (what it reads, which setting names its model, how
+  the model's output labels map to stem names) and a setting for its model
+  in `app/config.py`. The queue, the steps panel and the player pick it up
+  from there. Measure the model first (next section).
+
+The front end is plain JavaScript with no build step: edit and reload.
+
+## Measuring models: adding a song to the shootout
 
 The shootout ([`stem-shootout/`](./stem-shootout/)) is only as useful as
 its catalog is varied. If you're adding a song, you need: a real official
@@ -102,7 +137,7 @@ draft to sanity-check, not a final answer.
 
 Copy `config.example.json`'s schema. Every path inside it is relative to
 the song's own folder (`data/songs/<slug>/`), not the repo root. Run
-`audio-separator --list_models` and copy real model identifiers — the
+`venv/bin/audio-separator --list_models` and copy real model identifiers — the
 ones already in other songs' configs are a reasonable starting set, but
 confirm them against the live list rather than assuming they're still
 current.
@@ -110,7 +145,8 @@ current.
 ### 6. Run it
 
 ```bash
-python scripts/run_shootout.py --config ../data/songs/<slug>/config.json
+cd stem-shootout/scripts
+../../venv/bin/python run_shootout.py --config ../data/songs/<slug>/config.json
 ```
 
 Sanity-check **both** printed numbers before trusting the scores:
@@ -136,7 +172,8 @@ Re-running is cheap: already-separated models are reused automatically
 ### 7. Regenerate the cross-song leaderboard
 
 ```bash
-python scripts/aggregate_results.py
+cd stem-shootout/scripts
+../../venv/bin/python aggregate_results.py
 ```
 
 This rewrites `LEADERBOARD.md` from every song's `results.json` — rerun
@@ -151,5 +188,6 @@ it any time the catalog or model list changes so it doesn't go stale.
 - Commit small and often. Audio/model files are gitignored by extension
   and by path — if `git status` ever shows a `.wav`/`.flac`/`.onnx`/etc.
   file staged, stop and check `.gitignore` before committing.
-- See `HANDOFF.md` for the full project vision and current phase status,
-  and for the local-development setup instructions.
+- Never commit audio, model files, `.env` or anything under `storage/`.
+  Test songs are often commercial recordings whose stems were released for
+  remixing, which doesn't make them redistributable.

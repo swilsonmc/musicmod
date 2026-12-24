@@ -164,12 +164,14 @@ def audio_separator_exe() -> str:
     return str(beside) if beside.exists() else (shutil.which("audio-separator") or "audio-separator")
 
 
-def model_file_dir() -> str | None:
-    """Where audio-separator keeps downloaded weights. Its own default is
-    /tmp/audio-separator-models, which a reboot wipes (a silent multi-GB
-    re-download). Set MUSICMOD_MODEL_DIR to share the web app's model
-    folder (storage/models) instead."""
-    return os.environ.get("MUSICMOD_MODEL_DIR")
+def model_file_dir() -> str:
+    """Where downloaded model weights are kept: MUSICMOD_MODEL_DIR if set,
+    else the app's default model folder (<repo>/storage/models), so the
+    shootout and the app share one copy. (audio-separator's own default,
+    /tmp/audio-separator-models, is wiped by a reboot: a silent multi-GB
+    re-download.)"""
+    default = Path(__file__).resolve().parents[2] / "storage" / "models"
+    return os.environ.get("MUSICMOD_MODEL_DIR") or str(default)
 
 
 def run_model(mixdown: Path, model: str, output_dir: Path) -> dict[str, str]:
@@ -186,9 +188,8 @@ def run_model(mixdown: Path, model: str, output_dir: Path) -> dict[str, str]:
             "-m", model,
             "--output_dir", str(model_dir),
             "--output_format", "WAV",
+            "--model_file_dir", model_file_dir(),
         ]
-        if model_file_dir():
-            cmd += ["--model_file_dir", model_file_dir()]
         print(f"[separate] running: {' '.join(cmd)}", file=sys.stderr)
         subprocess.run(cmd, check=True)
 

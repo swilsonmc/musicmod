@@ -29,7 +29,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from separate import audio_separator_exe
+from separate import audio_separator_exe, model_file_dir
 
 DEFAULT_MODEL = "Kim_Vocal_2.onnx"
 VOCAL_FRACTION_THRESHOLD = 0.15  # even a backing/doubled vocal track routes well above this;
@@ -40,7 +40,8 @@ def vocal_fraction(wav_path: Path, model: str) -> float:
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run(
             [audio_separator_exe(), str(wav_path), "-m", model,
-             "--output_dir", tmp, "--output_format", "WAV"],
+             "--output_dir", tmp, "--output_format", "WAV",
+             "--model_file_dir", model_file_dir()],
             check=True,
         )
         vocals_file = next(Path(tmp).glob("*Vocals*.wav"))

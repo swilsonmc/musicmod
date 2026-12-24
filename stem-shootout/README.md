@@ -1,8 +1,9 @@
 # Stem-separation model shootout
 
-Phase 1 of the musicmod project: before building anything else, figure out
-which AI stem-separation model to standardize on, using real ground truth
-instead of a vibe check.
+How musicmod chooses its AI models: by scoring them against real
+recordings' real stems, instead of by ear or by reputation. This started as
+phase 1 of the project, before anything else was built, and is re-run
+whenever a promising new model appears.
 
 ## The idea
 
@@ -13,13 +14,37 @@ ground-truth separated audio for a commercially produced track. The plan:
 1. Take the official stereo mixdown of a song.
 2. Run it through several AI separation models (Demucs, MDX-Net,
    BS-Roformer/Mel-Band-Roformer, etc. via `audio-separator`).
-3. Bus the *real* multitrack stems down into the same 4 canonical buckets
-   (vocals/drums/bass/other) the AI models produce.
+3. Bus the *real* multitrack stems down into the same buckets the AI
+   models produce (vocals/drums/bass/other, plus guitar and piano for
+   6-stem models).
 4. Score each model's output against that real ground truth with
    `museval` (the SDR/ISR/SIR/SAR metric used in the SiSEC/MDX separation
    challenges) — a number, not an impression.
 
-## Status: results are in
+## Where things stand (December 2026)
+
+The models musicmod uses today, and the numbers behind each choice, are in
+[`docs/MODELS.md`](../docs/MODELS.md). In short: a Mel-Band Roformer for
+vocals (duality v2), BS-Roformer SW for drums, bass, guitar, piano and
+other, MDX23C DrumSep for the drum kit, a Mel-Band Roformer karaoke model
+for lead/backing vocals. **[`LEADERBOARD.md`](./LEADERBOARD.md)** has every
+model's average per stem across the catalog; each song's own `results.md`
+has the full table (ISR, SIR and SAR too, not only SDR).
+
+Three kinds of measurement live here:
+
+| What | Script | Ground truth |
+|---|---|---|
+| Stem separation (the main one) | `scripts/run_shootout.py` | songs released with their stems (below) |
+| Drum MIDI from the drum-kit split | `scripts/drum_eval.py` | [MDB Drums](https://github.com/CarlSouthall/MDBDrums): 23 drum recordings with every hit labelled. Results and method: [`drums/README.md`](drums/README.md) |
+| Lead vs backing vocals | `scripts/vocal_layers_eval.py` | A Light That Never Comes, whose stems include separate lead and backing vocals |
+
+## History: the first round (October 2026)
+
+What follows is the write-up of the first round, kept because its lessons
+(and the two bugs it caught) still apply. Its conclusions about *which*
+model to use were overtaken: BS-Roformer SW later beat every Demucs
+variant on drums, bass and other, and added usable guitar and piano.
 
 The harness has been run end to end against all 4 real songs, comparing
 two Demucs v4 variants (`htdemucs_ft.yaml`, `htdemucs.yaml`) against two
@@ -28,7 +53,7 @@ dedicated vocal/instrumental models of different architectures
 Mel-Band-Roformer and an MDX-Net model respectively). All on CPU — no GPU
 in the environment this ran in.
 
-### Results
+### Results then
 
 The full per-song tables are in each song's own `results.md`/`results.json`
 (ISR/SIR/SAR included, not just SDR). **[`LEADERBOARD.md`](./LEADERBOARD.md)**
@@ -44,7 +69,7 @@ consistently with the mixdown (confirmed automatically — see
 `common.py`'s `gain_staging_ratio`, and the real bug/finding story below).
 It's still in the catalog for the variety and the tooling it drove.
 
-### What this actually tells us
+### What it taught
 
 This went through more than one round of "that's surprising — is it
 real?" before landing here, and the findings changed shape as more
@@ -108,11 +133,20 @@ isn't earning its keep on this evidence.
 
 ## The song catalog (`data/songs/`)
 
+Audio is never committed (see the licensing note below); each song's folder
+in git holds its `config.json`, the mapping from its real tracks to stems,
+and its results. The audio comes from the sources named in each config.
+
 | slug | artist / song | why it's useful |
 |---|---|---|
 | `discipline` | Nine Inch Nails — "Discipline" (*The Slip*) | CC BY-NC-SA — **both** mixdown and multitracks are the real official files, no synthetic mixdown needed. Industrial/alt-rock, baritone lead + **2 separate harmony layers** (BV, Woo Voc), lots of synth/electronic "other" content (Marimba, Piano, Riff, Tone, Vostok Bass/Riff, Xpander). |
 | `nude` | Radiohead — "Nude" (*In Rainbows*) | 5 cleanly-labeled official stems (Bass/Drum/Guitar/String FX/Voice) from a 2008 remix contest, already public on archive.org: [`nudestems`](https://archive.org/details/nudestems). Single falsetto lead vocal, sparse/atmospheric — a very different mix density than the other songs. |
 | `a_light_that_never_comes` | Linkin Park & Steve Aoki | 8 cleanly-labeled official stems including **separate Lead_Vocals + BG_Vocals** — the clearest harmony-vocal test case in the set. EDM/rock hybrid with a programmed "Effects" layer. Stems: [`linkin-park-a-light-that-never-comes-remix-stems`](https://archive.org/details/linkin-park-a-light-that-never-comes-remix-stems) on archive.org. |
+| `a_light_that_never_comes_6stem` | the same song | Re-bucketed into 6 stems (guitar and piano separate) for 6-stem models. Also the test song for lead/backing vocal splitting. |
+| `perth` | Bon Iver — "Perth" | Official remix-contest stems; **excluded from averages**: its raw tracks aren't gain-staged like the mix (see History). |
+| `freesound_piano_acguitar`, `freesound_piano_elguitar`, `freesound_four_instruments` | Freesound mixes A, B, C | Isolated CC0 recordings (piano, acoustic/electric guitar, violin, alto sax) summed at equal loudness by `scripts/build_freesound_mix.py`; the recipe for each is in its `freesound_recipe.json`. Mix C's violin and sax are the catalog's only strings and wind. |
+| `freesound_kit_city_dreams`, `freesound_kit_in_the_clouds`, `freesound_kit_kthnxbye` | deadrobotmusic song kits (CC0) | Short electronic loops released as separate parts, mixed at the producer's own levels. |
+| `beethoven5` | Beethoven, Symphony No. 5 | Not scored (no per-instrument ground truth exists); a listening check on orchestral music. See its README.txt. |
 
 **Licensing note on `nude` and `a_light_that_never_comes`:** these are
 ordinary commercial releases, not CC-licensed. Their *stems* were freely
@@ -151,22 +185,31 @@ way "Nude" is — would need more digging to locate.
 
 ## Setup
 
+Nothing extra: musicmod's own install (`../scripts/install.sh`) installs
+everything the shootout needs into `../venv`. To see the exact names of the
+models you can list in a song's `config.json`:
+
 ```bash
-pip install -r requirements.txt
-audio-separator --list_models     # see current exact model identifiers —
-                                   # don't trust names in config.example.json or
-                                   # any song's config.json blindly, they're placeholders
+../venv/bin/audio-separator --list_models
 ```
 
 ## Running it
 
 Each song under `data/songs/<slug>/` is self-contained with its own
 `config.json` (paths inside it are relative to that song's own folder —
-see `config.example.json` for the schema). Run one song at a time:
+see `config.example.json` for the schema). Run one song at a time, from
+the `scripts` folder:
 
 ```bash
-python scripts/run_shootout.py --config ../data/songs/discipline/config.json
+cd stem-shootout/scripts
+../../venv/bin/python run_shootout.py --config ../data/songs/discipline/config.json
+../../venv/bin/python aggregate_results.py      # then rebuild LEADERBOARD.md
 ```
+
+Models download on first use into the app's model folder
+(`storage/models`), so the two share one copy; set `MUSICMOD_MODEL_DIR` if
+yours is elsewhere. Each model's run time is saved
+next to its output (`timing.json`).
 
 This separates that song's mixdown with every model listed in its
 config, aligns the real reference stems to the mixdown's timeline

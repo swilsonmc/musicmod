@@ -5,7 +5,7 @@
 #   ./scripts/install.sh --gpu    # NVIDIA graphics card with CUDA (Linux/Windows WSL)
 #
 # What it does, all inside this folder (nothing system-wide, no root):
-#   1. checks Python 3.10+ and ffmpeg are installed
+#   1. checks Python 3.10+, ffmpeg and a C compiler are installed
 #   2. creates a Python virtual environment in ./venv
 #   3. installs PyTorch (the CPU build unless --gpu: the default build drags
 #      in ~5 GB of NVIDIA libraries that are useless without an NVIDIA card)
@@ -42,6 +42,20 @@ if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
   command -v pacman >/dev/null && hint="sudo pacman -S ffmpeg"
   command -v brew >/dev/null && hint="brew install ffmpeg"
   fail "ffmpeg isn't installed (musicmod uses it to read audio and video files). Install it with:  $hint"
+fi
+
+# One dependency (diffq, used by the separation library) has no ready-built
+# package and is compiled during install: that needs a C compiler and
+# Python's header files, which many desktops don't have by default.
+py_headers=$("$PY" -c 'import os, sysconfig; print(os.path.exists(os.path.join(sysconfig.get_paths()["include"], "Python.h")))')
+if ! command -v cc >/dev/null || [ "$py_headers" != True ]; then
+  pyver=$("$PY" -c 'import sys; print(f"{sys.version_info[0]}.{sys.version_info[1]}")')
+  hint="install a C compiler and the development headers for Python $pyver"
+  command -v apt-get >/dev/null && hint="sudo apt install build-essential python${pyver}-dev"
+  command -v dnf >/dev/null && hint="sudo dnf install gcc python3-devel"
+  command -v pacman >/dev/null && hint="sudo pacman -S base-devel"
+  [ "$(uname -s)" = "Darwin" ] && hint="xcode-select --install"
+  fail "a C compiler and Python's header files are needed to build one dependency. Install them with:  $hint"
 fi
 
 # --- 2. the virtual environment -----------------------------------------------------
