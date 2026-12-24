@@ -9,6 +9,6 @@
   "bucket_mapping": "reference_mapping.json",
   "models": [
     "htdemucs_6s.yaml",
-    "bs_roformer_sw"
+    "BS-Roformer-SW.ckpt"
   ]
 }

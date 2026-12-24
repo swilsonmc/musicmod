@@ -29,7 +29,6 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 from pathlib import Path
 
@@ -123,38 +122,6 @@ def canonicalize_outputs(model_dir: Path) -> dict[str, str]:
     return manifest
 
 
-# Models audio-separator doesn't ship, run through their own CLI instead.
-# bs-roformer-infer (github.com/openmirlab/bs-roformer-infer) must be on PATH.
-# On the dev laptop it lives in its own venv at
-# /var/www/projects/musicmod/tools/bsr_venv (CPU torch first) — not /tmp,
-# which a reboot wipes; see CLAUDE.md.
-EXTERNAL_MODELS = {
-    "bs_roformer_sw": "roformer-model-bs-roformer-sw-by-jarredou",
-}
-
-
-def label_bs_roformer_outputs(model_dir: Path, model: str) -> None:
-    """bs-roformer-infer writes `<input>_<stem>.wav`; rename to audio-separator's
-    `<input>_(<Stem>)_<model>.wav` so canonicalize() reads the parenthesized
-    label rather than guessing from the whole filename."""
-    for produced in model_dir.glob("*.wav"):
-        if "(" in produced.name:
-            continue
-        base, _, stem = produced.stem.rpartition("_")
-        produced.rename(model_dir / f"{base}_({stem.capitalize()})_{model}.wav")
-
-
-def run_external_model(mixdown: Path, model: str, model_dir: Path) -> None:
-    with tempfile.TemporaryDirectory() as tmp:
-        (Path(tmp) / mixdown.name).symlink_to(mixdown.resolve())
-        cmd = ["bs-roformer-infer", "--model", EXTERNAL_MODELS[model],
-               "--input_folder", tmp, "--store_dir", str(model_dir),
-               "--device", "cpu", "--output_format", "wav_float32"]
-        print(f"[separate] running: {' '.join(cmd)}", file=sys.stderr)
-        subprocess.run(cmd, check=True)
-    label_bs_roformer_outputs(model_dir, model)
-
-
 def audio_separator_exe() -> str:
     """The audio-separator program installed next to the Python running this
     (the same virtualenv's bin/ folder), so it is found whether or not that
@@ -179,19 +146,16 @@ def run_model(mixdown: Path, model: str, output_dir: Path) -> dict[str, str]:
     model_dir.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
 
-    if model in EXTERNAL_MODELS:
-        run_external_model(mixdown, model, model_dir)
-    else:
-        cmd = [
-            audio_separator_exe(),
-            str(mixdown),
-            "-m", model,
-            "--output_dir", str(model_dir),
-            "--output_format", "WAV",
-            "--model_file_dir", model_file_dir(),
-        ]
-        print(f"[separate] running: {' '.join(cmd)}", file=sys.stderr)
-        subprocess.run(cmd, check=True)
+    cmd = [
+        audio_separator_exe(),
+        str(mixdown),
+        "-m", model,
+        "--output_dir", str(model_dir),
+        "--output_format", "WAV",
+        "--model_file_dir", model_file_dir(),
+    ]
+    print(f"[separate] running: {' '.join(cmd)}", file=sys.stderr)
+    subprocess.run(cmd, check=True)
 
     # Wall-clock seconds on whatever machine ran it — speed matters as much
     # as accuracy on CPU-only hardware, so record it next to the output.
