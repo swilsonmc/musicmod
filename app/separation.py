@@ -58,10 +58,18 @@ class Step:
     optional: bool = False
     # For the UI: the order stems appear in, and their display names.
     labels: dict[str, str] = field(default_factory=dict)
+    # Name of a config.py setting holding this step's window overlap (empty
+    # = the model's own default). More overlap: slightly better, slower.
+    overlap_setting: str | None = None
 
     @property
     def model(self) -> str:
         return getattr(config, self.model_setting)
+
+    @property
+    def extra_args(self) -> list[str]:
+        overlap = getattr(config, self.overlap_setting, "") if self.overlap_setting else ""
+        return ["--mdxc_overlap", str(overlap)] if overlap else []
 
 
 STEPS: dict[str, Step] = {
@@ -84,6 +92,7 @@ STEPS: dict[str, Step] = {
         {"kick": "kick", "snare": "snare", "toms": "toms", "hh": "hihat", "ride": "ride", "crash": "crash"},
         optional=True,
         labels={"hihat": "hi-hat"},
+        overlap_setting="DRUM_KIT_OVERLAP",
     ),
     "vocal_layers": Step(
         "vocal_layers", "Lead & backing vocals",
@@ -170,9 +179,12 @@ def _failure(model: str, returncode: int, recent_lines) -> RuntimeError:
     return RuntimeError(f"{model} failed (exit code {returncode}). Last output: {tail}")
 
 
-def _signature(input_path: Path, model: str) -> dict:
+def _signature(input_path: Path, model: str, extra_args: list[str]) -> dict:
     stat = input_path.stat()
-    return {"input": str(input_path), "size": stat.st_size, "mtime_ns": stat.st_mtime_ns, "model": model}
+    signature = {"input": str(input_path), "size": stat.st_size, "mtime_ns": stat.st_mtime_ns, "model": model}
+    if extra_args:  # absent rather than empty, so runs from before this field still match
+        signature["args"] = list(extra_args)
+    return signature
 
 
 def _reuse_finished(model_dir: Path, signature: dict) -> dict[str, str] | None:
@@ -215,6 +227,7 @@ def ensure_model_downloaded(model: str, on_detail: Callable[[str], None]) -> Non
 
 def run_model(
     input_path: Path, model: str, model_dir: Path, on_progress: Callable[[int | None, str], None],
+    extra_args: list[str] = (),
 ) -> tuple[dict[str, str], bool]:
     """Runs one audio-separator model on one file. Returns (manifest, reused):
     manifest maps canonical labels to output files; reused is True when an
@@ -223,7 +236,7 @@ def run_model(
     on_progress(pct, detail) — pct is tqdm's own 0-100 reading, None while
     the model is still loading."""
     model_dir.mkdir(parents=True, exist_ok=True)
-    signature = _signature(input_path, model)
+    signature = _signature(input_path, model, list(extra_args))
     finished = _reuse_finished(model_dir, signature)
     if finished is not None:
         return finished, True
@@ -234,6 +247,7 @@ def run_model(
         "--output_dir", str(model_dir),
         "--output_format", "WAV",
         "--model_file_dir", str(config.MODELS_DIR),
+        *extra_args,
     ]
     with _Running.lock:
         _Running.cancelled = False
@@ -302,6 +316,7 @@ def run_step(
     manifest, reused = run_model(
         input_path, step.model, step_output_dir(upload_stems_dir, step),
         lambda pct, detail: on_progress(pct, f"{step.model}: {detail}"),
+        step.extra_args,
     )
     stems = {
         stem_name: Path(manifest[label])

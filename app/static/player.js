@@ -1020,7 +1020,7 @@ function watchVideoExtraction(downloadId, filename) {
     const box = document.getElementById('video-extract-box');
     box.innerHTML = `<p><strong>${escapeHtml(filename)}</strong> — audio extracted (${formatBytes(d.file_size_bytes)}).</p>`;
     const btn = document.createElement('button');
-    btn.textContent = 'Transcribe now';
+    btn.textContent = 'Separate stems';
     btn.onclick = async () => {
       btn.disabled = true;
       btn.textContent = 'Starting…';
@@ -1029,7 +1029,7 @@ function watchVideoExtraction(downloadId, filename) {
         const problem = await res.json().catch(() => ({}));
         alert('Could not start separation: ' + (problem.detail || res.statusText));
         btn.disabled = false;
-        btn.textContent = 'Transcribe now';
+        btn.textContent = 'Separate stems';
         return;
       }
       const { upload_id } = await res.json();
