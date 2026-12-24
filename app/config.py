@@ -1,3 +1,15 @@
+"""Settings, read once at startup from environment variables.
+
+Every value has a default that works for a fresh clone, so a new user only
+has to create a `.env` file (copy `.env.example`) if they want to change
+something. See README.md, "Configuration".
+
+Where the `.env` file is looked for, in order:
+  1. the path in the MUSICMOD_ENV_FILE environment variable, if set
+  2. `.env` in the repository root
+Keeping secrets outside the repository (option 1) is recommended when the
+repository is public; the systemd unit in deploy/ sets MUSICMOD_ENV_FILE.
+"""
 import os
 from pathlib import Path
 
@@ -5,41 +17,76 @@ from dotenv import load_dotenv
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
-# Secrets live outside this (public) repo — see CLAUDE.md "Layout".
-load_dotenv(Path("/var/www/projects/musicmod/.env"))
+ENV_FILE = Path(os.environ.get("MUSICMOD_ENV_FILE") or REPO_ROOT / ".env")
+load_dotenv(ENV_FILE)
 
-STORAGE_ROOT = Path(os.environ["STORAGE_ROOT"])
+
+def _path(name: str, default: Path) -> Path:
+    """A path setting. A relative one counts from the project folder, not
+    from wherever the app happened to be started."""
+    value = os.environ.get(name, "").strip()
+    if not value:
+        return default
+    path = Path(value).expanduser()
+    return path if path.is_absolute() else REPO_ROOT / path
+
+
+# --- Where files go -------------------------------------------------------
+# Uploads, separated stems, MIDI and downloads. The database stores paths
+# relative to this, so the whole folder can be moved by changing one setting.
+STORAGE_ROOT = _path("STORAGE_ROOT", REPO_ROOT / "storage")
 UPLOADS_DIR = STORAGE_ROOT / "uploads"
 STEMS_DIR = STORAGE_ROOT / "stems"
-# audio-separator's default cache is /tmp, which is wiped on reboot (1.7GB re-download each time).
-MODELS_DIR = STORAGE_ROOT / "models"
 MIDI_DIR = STORAGE_ROOT / "midi"
 DOWNLOADS_DIR = STORAGE_ROOT / "downloads"
+LOGS_DIR = STORAGE_ROOT / "logs"
+# Downloaded AI model weights (several GB). audio-separator's own default is
+# /tmp, which a reboot wipes — a silent multi-GB re-download every time.
+MODELS_DIR = _path("MUSICMOD_MODEL_DIR", STORAGE_ROOT / "models")
 
-MYSQL_HOST = os.environ["MYSQL_HOST"]
-MYSQL_DATABASE = os.environ["MYSQL_DATABASE"]
-MYSQL_USER = os.environ["MYSQL_USER"]
-MYSQL_PASSWORD = os.environ["MYSQL_PASSWORD"]
+# --- Database ---------------------------------------------------------------
+# MySQL if MYSQL_HOST is set, otherwise a single SQLite file in STORAGE_ROOT
+# (nothing to install or configure — the easy option for a personal setup).
+MYSQL_HOST = os.environ.get("MYSQL_HOST", "").strip()
+MYSQL_DATABASE = os.environ.get("MYSQL_DATABASE", "musicmod")
+MYSQL_USER = os.environ.get("MYSQL_USER", "musicmod")
+MYSQL_PASSWORD = os.environ.get("MYSQL_PASSWORD", "")
+SQLITE_PATH = _path("SQLITE_PATH", STORAGE_ROOT / "musicmod.db")
 
 STEM_SHOOTOUT_SCRIPTS = REPO_ROOT / "stem-shootout" / "scripts"
 
-# Phase 1's shootout result (see HANDOFF.md): no single model wins at
-# everything, so two separate runs feed the stems a song gets.
-VOCAL_MODEL = "melband_roformer_instvox_duality_v2.ckpt"
-# Swapped from htdemucs.yaml (2026-11-20): the 2026-10-31/11-01 HANDOFF.md
-# entries measured a real, 17-of-18-comparisons win for bs_roformer_sw over
-# htdemucs_6s on this project's own ground truth, and it's also a 6-stem
-# model (adds guitar/piano, which htdemucs.yaml's 4 stems never produced at
-# all) — not integrated into the live app until now, only the shootout
-# harness. Needs bs-roformer-infer importable from wherever this app's own
-# venv runs (see HANDOFF.md/CLAUDE.md) — NOT just the separate research venv
-# the shootout harness uses — and runs far slower (~76 min vs ~8 min on this
-# machine's CPU per the same HANDOFF.md measurement).
-INSTRUMENTAL_MODEL = "bs_roformer_sw"
+# --- Which AI models do the separating --------------------------------------
+# Each choice is backed by a measurement against real ground-truth stems —
+# see docs/MODELS.md for the numbers and stem-shootout/ for how they were
+# measured. All four run through audio-separator, on CPU or GPU.
 
-# bs-roformer-infer's own --device flag. "cpu" is the only value this
-# project has actually measured (the ~76 min HANDOFF.md timing above).
-# Flip to "cuda" only after a CUDA-enabled PyTorch is installed in bsr_venv
-# AND `torch.cuda.is_available()` is confirmed true there — not before, or
-# the whole separation job fails outright instead of just running slow.
-BS_ROFORMER_DEVICE = "cpu"
+# Vocals. A dedicated vocal model beats the vocals output of any
+# all-in-one model (measured: 11.6 vs 9.2 dB on our test song).
+VOCAL_MODEL = os.environ.get("VOCAL_MODEL", "melband_roformer_instvox_duality_v2.ckpt")
+
+# Drums, bass, guitar, piano and "other" in one pass. BS-Roformer-SW beat
+# htdemucs_6s on 17 of 18 guitar/piano/other comparisons, and turned piano
+# from silent into usable.
+INSTRUMENTAL_MODEL = os.environ.get("INSTRUMENTAL_MODEL", "BS-Roformer-SW.ckpt")
+
+# Optional extra splits (see separation.STEPS). Run on a stem the steps
+# above already produced, so they only cost extra time when asked for.
+DRUM_KIT_MODEL = os.environ.get("DRUM_KIT_MODEL", "MDX23C-DrumSep-aufr33-jarredou.ckpt")
+VOCAL_LAYERS_MODEL = os.environ.get("VOCAL_LAYERS_MODEL", "mel_band_roformer_karaoke_becruily.ckpt")
+
+# Extra splits every new upload gets automatically, comma-separated step
+# names ("drum_kit", "vocal_layers"). The rest are a button per song.
+AUTO_EXTRA_STEPS = [
+    s.strip() for s in os.environ.get("AUTO_EXTRA_STEPS", "drum_kit").split(",") if s.strip()
+]
+
+# Older names for the same model, so songs separated before a rename aren't
+# reported as needing an upgrade. bs_roformer_sw was the same checkpoint run
+# through the separate bs-roformer-infer tool, before audio-separator
+# shipped it (0.49).
+MODEL_ALIASES = {"bs_roformer_sw": "BS-Roformer-SW.ckpt"}
+
+# --- Running jobs -------------------------------------------------------------
+# Separation runs at lower CPU priority than everything else, so the computer
+# stays usable while a song takes an hour. 0 = normal priority, 19 = lowest.
+JOB_NICENESS = int(os.environ.get("JOB_NICENESS", "10"))

@@ -1,25 +1,39 @@
-"""Runs the phase-1-chosen models over an upload.
+"""Splitting a song into stems: a few named steps, each one AI model.
 
-Imports stem-shootout's own separate.py rather than reimplementing output
-canonicalization — that file's canonicalize() exists specifically because a
-naive version of this logic once let Kim_Vocal_2's instrumental output
-silently overwrite the real vocals file (see HANDOFF.md). Reuse, don't
-re-risk that bug.
+A song goes through the two base steps automatically:
 
-Unlike stem-shootout's own run_model() (a batch CLI with no UI to feed),
-run_model_with_progress() below captures audio-separator's tqdm output
-live, since the web UI needs to show what's actually happening during a
-run that can take tens of minutes on CPU-only hardware.
+    vocals       the original song -> vocals            (VOCAL_MODEL)
+    instruments  the original song -> drums, bass,      (INSTRUMENTAL_MODEL)
+                                      guitar, piano, other
+
+and optionally through extra steps that split one of those stems further:
+
+    drum_kit     drums  -> kick, snare, toms, hihat, ride, crash   (DRUM_KIT_MODEL)
+    vocal_layers vocals -> lead_vocals, backing_vocals              (VOCAL_LAYERS_MODEL)
+
+Why two base models instead of one: no single model is best at everything
+— see docs/MODELS.md for the measurements. Every model runs through the
+`audio-separator` command-line tool, which downloads its weights on first
+use and works on CPU (slow) or an NVIDIA/Apple GPU (fast).
+
+Output filenames are mapped to stem names by stem-shootout's own
+canonicalize_outputs(), imported rather than reimplemented: a naive version
+of that logic once let a model's instrumental output silently overwrite the
+real vocals file (see docs/RESEARCH_LOG.md). One implementation, shared by
+the app and the measurement harness.
 """
+from __future__ import annotations
+
 import importlib.util
 import json
 import os
 import re
 import subprocess
 import sys
-import tempfile
+import threading
 import time
 from collections import deque
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
@@ -32,19 +46,75 @@ _separate = importlib.util.module_from_spec(_spec)
 sys.modules["stem_shootout_separate"] = _separate
 _spec.loader.exec_module(_separate)
 
+
+@dataclass(frozen=True)
+class Step:
+    name: str
+    title: str
+    description: str
+    model_setting: str           # name of the config.py setting holding the model
+    source: str | None           # None = the original song; else the stem this step splits
+    outputs: dict[str, str]      # canonical label from the model -> stem name we store
+    optional: bool = False
+    # For the UI: the order stems appear in, and their display names.
+    labels: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def model(self) -> str:
+        return getattr(config, self.model_setting)
+
+
+STEPS: dict[str, Step] = {
+    "vocals": Step(
+        "vocals", "Vocals",
+        "Pulls the singing out of the song with a dedicated vocal model.",
+        "VOCAL_MODEL", None, {"vocals": "vocals"},
+    ),
+    "instruments": Step(
+        "instruments", "Instruments",
+        "Splits the song into drums, bass, guitar, piano and everything else.",
+        "INSTRUMENTAL_MODEL", None,
+        {"drums": "drums", "bass": "bass", "guitar": "guitar", "piano": "piano", "other": "other"},
+    ),
+    "drum_kit": Step(
+        "drum_kit", "Drum kit",
+        "Splits the drums into kick, snare, toms, hi-hat, ride and crash. Also makes the "
+        "drum MIDI far more accurate: each drum is found in its own stem.",
+        "DRUM_KIT_MODEL", "drums",
+        {"kick": "kick", "snare": "snare", "toms": "toms", "hh": "hihat", "ride": "ride", "crash": "crash"},
+        optional=True,
+        labels={"hihat": "hi-hat"},
+    ),
+    "vocal_layers": Step(
+        "vocal_layers", "Lead & backing vocals",
+        "Splits the vocals into the lead singer and the backing vocals / harmonies.",
+        "VOCAL_LAYERS_MODEL", "vocals",
+        # A karaoke model keeps the lead as "vocals" and puts everything else
+        # (here: the backing vocals, since its input is already vocals only)
+        # in "instrumental".
+        {"vocals": "lead_vocals", "instrumental": "backing_vocals",
+         "lead_vocals": "lead_vocals", "backing_vocals": "backing_vocals"},
+        optional=True,
+        labels={"lead_vocals": "lead vocals", "backing_vocals": "backing vocals"},
+    ),
+}
+BASE_STEPS = ("vocals", "instruments")
+
+# Stem name -> the step that produces it, and its parent stem (if a split).
+STEM_ORIGIN = {
+    stem: (step.name, step.source) for step in STEPS.values() for stem in step.outputs.values()
+}
+
+
+def canonical_model(model: str | None) -> str | None:
+    return config.MODEL_ALIASES.get(model, model) if model else model
+
+
 # Matches tqdm's default bar format, e.g. " 68%|██████▊   | 17/25 [22:21<10:34, 79.34s/it]"
 _PROGRESS_RE = re.compile(r"(\d+)%\|.*?\|\s*(\d+)/(\d+)\s*\[([^\]]+)\]")
 
-# bs-roformer-infer (stem-shootout's EXTERNAL_MODELS) reports progress
-# differently from audio-separator: no clean percentage, just a rolling
-# "Estimated time remaining" line rewritten in place with \r, no \n (source
-# inspection of its utils.py's demix_track() — see HANDOFF.md's bs-roformer
-# entries for why it's used at all despite this).
-_BSR_REMAINING_RE = re.compile(r"Estimated time remaining:\s*([\d.]+)\s*seconds")
-
-
 # Substrings that mean "couldn't reach the internet", as printed by requests/
-# urllib3 (both tools download model weights through them) — matched against
+# urllib3 (audio-separator downloads weights through them) — matched against
 # the tool's last output lines so a dropped Wi-Fi connection gets a plain
 # explanation instead of a Python traceback in the UI.
 _NETWORK_ERROR_MARKERS = (
@@ -54,6 +124,34 @@ _NETWORK_ERROR_MARKERS = (
 )
 
 
+class Cancelled(Exception):
+    """The job was cancelled from the UI while its model was running."""
+
+
+class _Running:
+    """The one model subprocess running right now (jobs run one at a time),
+    so a Cancel button can stop it."""
+    lock = threading.Lock()
+    process: subprocess.Popen | None = None
+    cancelled = False
+
+
+def cancel_running() -> bool:
+    with _Running.lock:
+        if _Running.process is None or _Running.process.poll() is not None:
+            return False
+        _Running.cancelled = True
+        _Running.process.terminate()
+        return True
+
+
+def _lower_priority() -> None:
+    # Runs in the child just before audio-separator starts: separation then
+    # yields the CPU to everything else on the machine (config.JOB_NICENESS).
+    if config.JOB_NICENESS:
+        os.nice(config.JOB_NICENESS)
+
+
 def _failure(model: str, returncode: int, recent_lines) -> RuntimeError:
     """One user-facing error for a model subprocess that exited non-zero.
     The raw output already went to the server log line by line, so the UI
@@ -61,7 +159,7 @@ def _failure(model: str, returncode: int, recent_lines) -> RuntimeError:
     if returncode < 0:
         return RuntimeError(
             f"Stopped partway through the {model} model — usually because musicmod was "
-            "stopped during the separation. Press Retry to pick up where it left off."
+            "stopped during the separation. It picks up where it left off on the next start."
         )
     tail = " | ".join(recent_lines)
     if any(marker in tail for marker in _NETWORK_ERROR_MARKERS):
@@ -72,17 +170,26 @@ def _failure(model: str, returncode: int, recent_lines) -> RuntimeError:
     return RuntimeError(f"{model} failed (exit code {returncode}). Last output: {tail}")
 
 
-def _reuse_finished(model_dir: Path) -> dict[str, str] | None:
-    """If an earlier attempt of this same upload already finished this model
-    (manifest.json written and every stem it lists still on disk), return
-    that manifest so a Retry skips the work instead of redoing it — the
-    vocal model alone is ~20 min on this CPU. Otherwise clear out any
-    half-written leftovers, so canonicalize_outputs() only ever sees files
-    from the run about to happen."""
+def _signature(input_path: Path, model: str) -> dict:
+    stat = input_path.stat()
+    return {"input": str(input_path), "size": stat.st_size, "mtime_ns": stat.st_mtime_ns, "model": model}
+
+
+def _reuse_finished(model_dir: Path, signature: dict) -> dict[str, str] | None:
+    """If this exact model already finished on this exact input (manifest.json
+    written, every stem it lists still on disk, and source.json matching the
+    input file), return that manifest so a retry or a restart skips the work
+    — a model is 20-60 minutes of CPU. Otherwise clear out leftovers, so
+    canonicalize_outputs() only ever sees files from the run about to happen.
+
+    Folders from before source.json existed are trusted as-is: back then a
+    model folder only ever held one run on the original song."""
     manifest_path = model_dir / "manifest.json"
+    source_path = model_dir / "source.json"
     if manifest_path.exists():
         manifest = json.loads(manifest_path.read_text())
-        if manifest and all(Path(f).exists() for f in manifest.values()):
+        same_input = not source_path.exists() or json.loads(source_path.read_text()) == signature
+        if manifest and same_input and all(Path(f).exists() for f in manifest.values()):
             return manifest
     for leftover in model_dir.glob("*"):
         if leftover.is_file():
@@ -90,214 +197,119 @@ def _reuse_finished(model_dir: Path) -> dict[str, str] | None:
     return None
 
 
-def ensure_models_downloaded(on_detail: Callable[[str], None]) -> None:
-    """Fetch any missing model weights BEFORE separation starts, so a
-    network problem fails the job in seconds rather than after the first
-    model has already spent 20+ minutes of CPU. Both tools otherwise
-    download lazily on first use — which is exactly how a fresh laptop with
-    an empty model cache lost a whole run to a Wi-Fi drop (2026-11-22)."""
-    if not (config.MODELS_DIR / config.VOCAL_MODEL).exists():
-        on_detail(f"Downloading the {config.VOCAL_MODEL} model (first run only)…")
-        result = subprocess.run(
-            ["audio-separator", "-m", config.VOCAL_MODEL, "--download_model_only",
-             "--model_file_dir", str(config.MODELS_DIR)],
-            capture_output=True, text=True,
-        )
-        print(result.stdout + result.stderr, flush=True)
-        if result.returncode != 0:
-            raise _failure(config.VOCAL_MODEL, result.returncode, (result.stdout + result.stderr).splitlines()[-8:])
-
-    if config.INSTRUMENTAL_MODEL in _separate.EXTERNAL_MODELS:
-        # bs-roformer-download returns immediately, offline, when the
-        # checkpoint is already cached (~/.cache/bs-roformer-infer/).
-        on_detail(f"Checking the {config.INSTRUMENTAL_MODEL} model is downloaded (667 MB on first run)…")
-        result = subprocess.run(
-            ["bs-roformer-download", "--model", _separate.EXTERNAL_MODELS[config.INSTRUMENTAL_MODEL]],
-            capture_output=True, text=True,
-        )
-        print(result.stdout + result.stderr, flush=True)
-        if result.returncode != 0:
-            raise _failure(config.INSTRUMENTAL_MODEL, result.returncode, (result.stdout + result.stderr).splitlines()[-8:])
+def ensure_model_downloaded(model: str, on_detail: Callable[[str], None]) -> None:
+    """Fetch a model's weights BEFORE separating, so a network problem fails
+    the job in seconds rather than after 20+ minutes of CPU on the previous
+    model (how a fresh laptop with an empty model cache once lost a whole
+    run to a Wi-Fi drop). Returns immediately when already downloaded."""
+    on_detail(f"Checking the {model} model is downloaded (first use downloads it)…")
+    result = subprocess.run(
+        [_separate.audio_separator_exe(), "-m", model, "--download_model_only",
+         "--model_file_dir", str(config.MODELS_DIR)],
+        capture_output=True, text=True,
+    )
+    print(result.stdout + result.stderr, flush=True)
+    if result.returncode != 0:
+        raise _failure(model, result.returncode, (result.stdout + result.stderr).splitlines()[-8:])
 
 
-def run_model_with_progress(
-    mixdown: Path, model: str, output_dir: Path, on_progress: Callable[[int, str], None]
-) -> dict[str, str]:
-    """on_progress(pct, detail) — pct is tqdm's own 0-100 reading."""
-    model_dir = output_dir / model
+def run_model(
+    input_path: Path, model: str, model_dir: Path, on_progress: Callable[[int | None, str], None],
+) -> tuple[dict[str, str], bool]:
+    """Runs one audio-separator model on one file. Returns (manifest, reused):
+    manifest maps canonical labels to output files; reused is True when an
+    earlier identical run was picked up instead of running again.
+
+    on_progress(pct, detail) — pct is tqdm's own 0-100 reading, None while
+    the model is still loading."""
     model_dir.mkdir(parents=True, exist_ok=True)
-    finished = _reuse_finished(model_dir)
+    signature = _signature(input_path, model)
+    finished = _reuse_finished(model_dir, signature)
     if finished is not None:
-        return finished
+        return finished, True
 
     cmd = [
-        "audio-separator",
-        str(mixdown),
+        _separate.audio_separator_exe(), str(input_path),
         "-m", model,
         "--output_dir", str(model_dir),
         "--output_format", "WAV",
         "--model_file_dir", str(config.MODELS_DIR),
     ]
-    process = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+    with _Running.lock:
+        _Running.cancelled = False
+        process = _Running.process = subprocess.Popen(
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
+            preexec_fn=_lower_priority,
+        )
 
     recent_lines: deque[str] = deque(maxlen=8)
     last_sent = 0.0
-    for line in process.stdout:
-        line = line.strip()
-        if not line:
-            continue
-        match = _PROGRESS_RE.search(line)
-        if not match:
-            # Everything else (model loading, warnings, tracebacks) still belongs in the server log.
-            print(line, flush=True)
-            recent_lines.append(line)
-            continue
-        now = time.monotonic()
-        if now - last_sent > 1.0:
-            pct, done, total, timing = match.groups()
-            on_progress(int(pct), f"{done}/{total} chunks, {timing}")
-            last_sent = now
-    process.wait()
-
-    if process.returncode != 0:
-        raise _failure(model, process.returncode, recent_lines)
-
-    return _separate.canonicalize_outputs(model_dir)
-
-
-def run_external_model_with_progress(
-    mixdown: Path, model: str, output_dir: Path, on_progress: Callable[[int | None, str], None]
-) -> dict[str, str]:
-    """For models audio-separator doesn't ship (currently just
-    bs_roformer_sw) — runs bs-roformer-infer directly instead, mirroring
-    stem-shootout's run_external_model()/label_bs_roformer_outputs() so
-    output naming/canonicalization stays identical between the shootout and
-    this app.
-
-    on_progress(pct, detail) — pct is always None here: unlike
-    audio-separator's tqdm chunk counter, bs-roformer-infer only exposes a
-    rolling "time remaining" estimate for a single-file job, not a clean
-    percentage (confirmed from its source — it counts tracks, and a job
-    here is always exactly one track). detail carries that ETA instead.
-    """
-    model_dir = output_dir / model
-    model_dir.mkdir(parents=True, exist_ok=True)
-    finished = _reuse_finished(model_dir)
-    if finished is not None:
-        return finished
-
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp_path = Path(tmp)
-        if mixdown.suffix.lower() == ".wav":
-            (tmp_path / mixdown.name).symlink_to(mixdown.resolve())
-        else:
-            # bs-roformer-infer only picks up .wav files from its input
-            # folder ("No .wav files found") — unlike audio-separator, which
-            # takes any format ffmpeg reads. Uploads arrive as .ogg/.mp3/etc.
-            on_progress(None, "Converting the upload to WAV for this model…")
-            converted = subprocess.run(
-                ["ffmpeg", "-y", "-loglevel", "error", "-i", str(mixdown),
-                 "-ar", "44100", "-ac", "2", str(tmp_path / f"{mixdown.stem}.wav")],
-                capture_output=True, text=True,
-            )
-            if converted.returncode != 0:
-                raise RuntimeError(f"Couldn't convert {mixdown.name} to WAV: {converted.stderr.strip()[-500:]}")
-        cmd = [
-            "bs-roformer-infer", "--model", _separate.EXTERNAL_MODELS[model],
-            "--input_folder", str(tmp_path), "--store_dir", str(model_dir),
-            "--device", config.BS_ROFORMER_DEVICE, "--output_format", "wav_float32",
-        ]
-        # Its stdout is block-buffered when piped, so PYTHONUNBUFFERED is the
-        # difference between live progress and everything arriving at once
-        # at the very end.
-        env = {**os.environ, "PYTHONUNBUFFERED": "1"}
-        process = subprocess.Popen(
-            cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1, env=env,
-        )
-
-        recent_lines: deque[str] = deque(maxlen=8)
-        last_sent = 0.0
-        # Its ETA line is rewritten in place with \r, never terminated by
-        # \n — iterating process.stdout line-by-line (which only splits on
-        # \n) would hold it hostage behind whatever real \n-terminated line
-        # comes next. Read raw and split on both ourselves instead.
-        buf = ""
-        while True:
-            chunk = process.stdout.read(256)
-            if not chunk:
-                break
-            buf += chunk
-            while True:
-                split = re.search(r"[\r\n]", buf)
-                if not split:
-                    break
-                line, buf = buf[:split.start()], buf[split.end():]
-                line = line.strip()
-                if not line:
-                    continue
-                match = _BSR_REMAINING_RE.search(line)
-                if not match:
-                    print(line, flush=True)
-                    recent_lines.append(line)
-                    continue
-                now = time.monotonic()
-                if now - last_sent > 1.0:
-                    remaining_min = float(match.group(1)) / 60
-                    on_progress(None, f"~{remaining_min:.1f} min remaining")
-                    last_sent = now
+    try:
+        for line in process.stdout:
+            line = line.strip()
+            if not line:
+                continue
+            match = _PROGRESS_RE.search(line)
+            if not match:
+                # Everything else (model loading, warnings, tracebacks) belongs in the server log.
+                print(line, flush=True)
+                recent_lines.append(line)
+                continue
+            now = time.monotonic()
+            if now - last_sent > 1.0:
+                pct, done, total, timing = match.groups()
+                on_progress(int(pct), f"{done}/{total} chunks, {timing}")
+                last_sent = now
         process.wait()
+    finally:
+        with _Running.lock:
+            _Running.process = None
 
+    if _Running.cancelled:
+        raise Cancelled(f"Cancelled while running {model}")
     if process.returncode != 0:
         raise _failure(model, process.returncode, recent_lines)
 
-    _separate.label_bs_roformer_outputs(model_dir, model)
-    return _separate.canonicalize_outputs(model_dir)
+    manifest = _separate.canonicalize_outputs(model_dir)
+    (model_dir / "source.json").write_text(json.dumps(signature))
+    return manifest, False
 
 
-# The whole pipeline a fresh upload goes through, including the transcription
-# that automatically follows separation (see main.py's _run_separation) — a
-# fixed 3 stages the progress text always counts against, even though this
-# function itself only drives the first two.
-TOTAL_PIPELINE_STAGES = 3
+@dataclass
+class StepResult:
+    stems: dict[str, Path]       # stem name -> file
+    model: str
+    seconds: float               # wall-clock time of the model run (0 if reused)
+    reused: bool
 
 
-def separate_upload(
-    input_path: Path, output_dir: Path,
-    on_progress: Callable[[int, int, int | None, str], None] = lambda stage, total, pct, detail: None,
-) -> dict[str, Path]:
-    """Runs the vocal specialist and the 4-stem model, keeping only the stems
-    phase 1's evidence says each one is actually best at.
+def step_output_dir(upload_stems_dir: Path, step: Step) -> Path:
+    # Base steps keep the original layout (stems/<upload>/<model>/) so songs
+    # separated before steps existed are found and reused; a split of a stem
+    # gets its own folder per step, since one model could in principle be
+    # used on two different stems.
+    model_dir = upload_stems_dir / step.model
+    return model_dir if step.source is None else upload_stems_dir / step.name / step.model
 
-    on_progress(stage, total_stages, pct, detail) — pct is None while a
-    model is still loading (before tqdm has anything to report)."""
-    ensure_models_downloaded(lambda detail: on_progress(1, TOTAL_PIPELINE_STAGES, None, detail))
 
-    on_progress(1, TOTAL_PIPELINE_STAGES, None, f"Loading vocal model ({config.VOCAL_MODEL})…")
-    vocal_manifest = run_model_with_progress(
-        input_path, config.VOCAL_MODEL, output_dir,
-        lambda pct, detail: on_progress(1, TOTAL_PIPELINE_STAGES, pct, f"Vocal model ({config.VOCAL_MODEL}): {detail}"),
+def run_step(
+    step: Step, input_path: Path, upload_stems_dir: Path,
+    on_progress: Callable[[int | None, str], None] = lambda pct, detail: None,
+) -> StepResult:
+    ensure_model_downloaded(step.model, lambda detail: on_progress(None, detail))
+    on_progress(None, f"Loading {step.model}…")
+    started = time.monotonic()
+    manifest, reused = run_model(
+        input_path, step.model, step_output_dir(upload_stems_dir, step),
+        lambda pct, detail: on_progress(pct, f"{step.model}: {detail}"),
     )
-
-    on_progress(2, TOTAL_PIPELINE_STAGES, None, f"Loading instrumental model ({config.INSTRUMENTAL_MODEL})…")
-    # bs_roformer_sw (and any future addition to stem-shootout's
-    # EXTERNAL_MODELS) isn't in audio-separator's catalog, so it runs
-    # through its own CLI instead — see run_external_model_with_progress().
-    run_instrumental = (
-        run_external_model_with_progress if config.INSTRUMENTAL_MODEL in _separate.EXTERNAL_MODELS
-        else run_model_with_progress
-    )
-    instrumental_manifest = run_instrumental(
-        input_path, config.INSTRUMENTAL_MODEL, output_dir,
-        lambda pct, detail: on_progress(2, TOTAL_PIPELINE_STAGES, pct, f"Instrumental model ({config.INSTRUMENTAL_MODEL}): {detail}"),
-    )
-
-    stems: dict[str, Path] = {}
-    if "vocals" in vocal_manifest:
-        stems["vocals"] = Path(vocal_manifest["vocals"])
-    # guitar/piano only ever show up for a 6-stem instrumental model
-    # (bs_roformer_sw, htdemucs_6s) — a 4-stem one (htdemucs.yaml) simply
-    # never produces them, so this stays correct either way.
-    for name in ("drums", "bass", "guitar", "piano", "other"):
-        if name in instrumental_manifest:
-            stems[name] = Path(instrumental_manifest[name])
-    return stems
+    stems = {
+        stem_name: Path(manifest[label])
+        for label, stem_name in step.outputs.items() if label in manifest
+    }
+    if not stems:
+        raise RuntimeError(
+            f"{step.model} finished but produced none of the expected stems "
+            f"({', '.join(sorted(set(step.outputs.values())))}); it produced: {', '.join(sorted(manifest)) or 'nothing'}"
+        )
+    return StepResult(stems, step.model, 0.0 if reused else time.monotonic() - started, reused)

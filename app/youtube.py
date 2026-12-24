@@ -3,7 +3,7 @@
 Two separate command-line tools, each doing the one thing it's built for:
 yt-dlp fetches the video, ffmpeg pulls the audio out of it. yt-dlp's own
 --extract-audio could do both in one step, but keeping the original video
-file around (not just the audio) is deliberate — see HANDOFF.md.
+file around (not just the audio) is deliberate — see docs/RESEARCH_LOG.md.
 
 yt-dlp breaks against YouTube's changing site code often enough that a
 stale pinned version is a real, recurring failure mode in this community
@@ -51,7 +51,7 @@ def fetch_metadata(url: str) -> dict:
     the real (slow) download starts, and lets extract_audio() compute a
     percentage from ffmpeg's `time=` output."""
     result = subprocess.run(
-        ["yt-dlp", *_YTDLP_COMMON_ARGS, "--dump-json", "--no-download", url],
+        [sys.executable, "-m", "yt_dlp", *_YTDLP_COMMON_ARGS, "--dump-json", "--no-download", url],
         capture_output=True, text=True,
     )
     if result.returncode != 0:
@@ -64,7 +64,7 @@ def download_video(url: str, dest_dir: Path, on_progress: Callable[[str], None] 
     """Downloads the best available video+audio into dest_dir/video.<ext>
     and returns the path actually written (yt-dlp picks the extension)."""
     out_template = str(dest_dir / "video.%(ext)s")
-    cmd = ["yt-dlp", *_YTDLP_COMMON_ARGS, "--newline", "-o", out_template, url]
+    cmd = [sys.executable, "-m", "yt_dlp", *_YTDLP_COMMON_ARGS, "--newline", "-o", out_template, url]
     process = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
 
     recent_lines: list[str] = []
