@@ -39,6 +39,20 @@ function shortTime(t, step) {
   return step < 1 ? `${m}:${s.toFixed(1).padStart(4, '0')}` : `${m}:${Math.round(s).toString().padStart(2, '0')}`;
 }
 
+// Synthesized stand-ins for drum hits, used only when this song's own
+// recorded hit of that drum isn't available (see Synth.drumVoice below).
+const TOM_HZ = { 41: 82, 43: 90, 45: 110, 47: 140, 48: 160, 50: 185 };
+const NOISE_SHAPES = {
+  42: { dur: 0.05, type: 'highpass', hz: 7000 },  // closed hi-hat
+  44: { dur: 0.05, type: 'highpass', hz: 7000 },
+  46: { dur: 0.3, type: 'highpass', hz: 6000 },   // open hi-hat
+  49: { dur: 1.2, type: 'highpass', hz: 4500 },   // crash
+  57: { dur: 1.2, type: 'highpass', hz: 4500 },
+  51: { dur: 0.6, type: 'bandpass', hz: 5500 },   // ride
+  59: { dur: 0.6, type: 'bandpass', hz: 5500 },
+  default: { dur: 0.15, type: 'bandpass', hz: 1800 },
+};
+
 function createPianoRoll(container, { getDuration, isDrum, onChange, getDrumSample }) {
   container.innerHTML = '';
 
@@ -299,7 +313,7 @@ function createPianoRoll(container, { getDuration, isDrum, onChange, getDrumSamp
       i++;
       ctx.font = isOccupied ? 'bold 9px system-ui, sans-serif' : '9px system-ui, sans-serif';
       ctx.fillStyle = isOccupied ? '#1a1a2e' : '#999';
-      ctx.fillText(noteName(p), 3 + stagger * STAGGER_STEP, yCenter);
+      ctx.fillText(isDrum ? drumName(p) : noteName(p), 3 + stagger * STAGGER_STEP, yCenter);
     }
   }
 
@@ -585,15 +599,32 @@ const synth = {
       this.track(osc);
       return;
     }
-    const dur = pitch === 42 ? 0.05 : 0.15;
+    if (TOM_HZ[pitch]) { // toms: a short pitched thump, lower for the floor tom
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(TOM_HZ[pitch] * 1.5, when);
+      osc.frequency.exponentialRampToValueAtTime(TOM_HZ[pitch], when + 0.08);
+      gain.gain.setValueAtTime(peak, when);
+      gain.gain.exponentialRampToValueAtTime(0.001, when + 0.35);
+      osc.connect(gain).connect(this.ctx.destination);
+      osc.start(when);
+      osc.stop(when + 0.37);
+      this.track(osc);
+      return;
+    }
+    // Everything else is filtered noise: a short tick for the hi-hat, a
+    // longer wash for cymbals, a mid-range burst for the snare.
+    const shape = NOISE_SHAPES[pitch] || NOISE_SHAPES.default;
+    const dur = shape.dur;
     const buffer = this.ctx.createBuffer(1, this.ctx.sampleRate * dur, this.ctx.sampleRate);
     const data = buffer.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
     const noise = this.ctx.createBufferSource();
     noise.buffer = buffer;
     const filter = this.ctx.createBiquadFilter();
-    filter.type = pitch === 42 ? 'highpass' : 'bandpass';
-    filter.frequency.value = pitch === 42 ? 6000 : 1800;
+    filter.type = shape.type;
+    filter.frequency.value = shape.hz;
     const gain = this.ctx.createGain();
     gain.gain.setValueAtTime(peak, when);
     gain.gain.exponentialRampToValueAtTime(0.001, when + dur);

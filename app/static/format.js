@@ -26,6 +26,19 @@ function formatTimecode(seconds) {
   return `${m}:${s}`;
 }
 
+// General MIDI drum numbers the drum transcriber writes (see
+// app/drum_transcription.py), named the way a drummer would.
+const GM_DRUM_NAMES = {
+  35: 'kick 2', 36: 'kick', 37: 'side stick', 38: 'snare', 40: 'snare 2', 42: 'hi-hat',
+  44: 'hat pedal', 46: 'open hat', 41: 'floor tom', 43: 'floor tom', 45: 'low tom',
+  47: 'mid tom', 48: 'hi-mid tom', 50: 'high tom', 49: 'crash', 57: 'crash 2',
+  51: 'ride', 59: 'ride 2', 53: 'ride bell', 52: 'china', 55: 'splash',
+};
+
+function drumName(midiPitch) {
+  return GM_DRUM_NAMES[midiPitch] || `drum ${midiPitch}`;
+}
+
 function noteName(midiPitch) {
   const names = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
   // JS's % keeps the dividend's sign, so a negative pitch would otherwise

@@ -3,7 +3,6 @@
 <head>
 <meta charset="utf-8">
 <title>musicmod</title>
-<script src="https://unpkg.com/wavesurfer.js@7/dist/wavesurfer.min.js"></script>
 <style>
   body { font-family: system-ui, sans-serif; max-width: 900px; margin: 2rem auto; padding: 0 1rem; }
   h1 { font-size: 1.3rem; }
@@ -118,6 +117,35 @@
   .caption { font-size: 0.8rem; color: #666; margin-top: 2px; }
   .caption.hint { color: #999; font-style: italic; }
   .caption.dirty { color: #946200; font-weight: 600; }
+
+  /* Split stems (drum kit pieces, lead/backing vocals) fold under the stem
+     they came from. Same width as every other track, so all the waveforms
+     and playheads still line up in time. */
+  .track.child { background: #f7f8fd; border-color: #c9cdee; border-left: 4px solid #9aa3d6; }
+  .track.split-open .track-waveform { opacity: 0.35; }
+  .track-parts { margin-bottom: 0.75rem; }
+  .track-parts[hidden], .parts-note[hidden] { display: none; }
+  .track-controls button.parts-btn { font-weight: 600; }
+  .track-controls a { font-size: 0.8rem; }
+  .track-controls .stem-label { width: auto; min-width: 70px; }
+
+  .steps-box { margin-top: 0.75rem; border-top: 1px solid #eee; padding-top: 0.5rem; }
+  .steps-heading { margin: 0 0 0.25rem; }
+  .steps-list { list-style: none; padding: 0; margin: 0; }
+  .steps-list li { display: flex; align-items: center; gap: 0.75rem; justify-content: space-between; padding: 0.2rem 0; font-size: 0.9rem; }
+  .steps-list li button { flex: none; font-size: 0.8rem; }
+  .steps-list li.step-done { color: #1a7f37; }
+  .steps-list li.step-unavailable { color: #999; }
+  .steps-list li.step-running, .steps-list li.step-queued { color: #946200; }
+
+  .queue-banner { border: 1px solid #e3c98a; background: #fff8e6; border-radius: 6px; padding: 0.5rem 0.75rem; margin: 0.75rem 0; font-size: 0.9rem; }
+  .queue-banner[hidden] { display: none; }
+  .queue-banner ul { margin: 0.25rem 0 0; padding-left: 1.25rem; }
+  .queue-banner summary { cursor: pointer; color: #555; font-size: 0.85rem; margin-top: 0.25rem; }
+  .link-btn { border: none; background: none; color: #3c46be; cursor: pointer; text-decoration: underline; padding: 0 0.25rem; font-size: 0.8rem; }
+
+  #extras-choices { display: inline-flex; gap: 0.75rem; align-items: center; margin-left: 0.5rem; }
+  #extras-choices label { font-size: 0.9rem; cursor: pointer; }
 </style>
 </head>
 <body>
@@ -127,8 +155,11 @@
   <form id="upload-form">
     <input type="file" id="file-input" accept="audio/*,video/*" required>
     <button type="submit">Upload &amp; separate</button>
-    <span class="caption">…or drag a song (or a video — its audio gets extracted first) anywhere on this page.</span>
+    <span id="extras-choices"></span>
+    <div class="caption">…or drag a song (or a video — its audio gets extracted first) anywhere on this page.</div>
   </form>
+
+  <div id="queue-banner" class="queue-banner" hidden></div>
 
   <h2 id="uploads-heading" class="accordion-toggle">Uploads <span class="accordion-arrow">▾</span></h2>
   <ul id="uploads"></ul>
@@ -140,6 +171,7 @@
 
   <script src="/static/format.js"></script>
   <script src="/static/audioengine.js"></script>
+  <script src="/static/waveform.js"></script>
   <script src="/static/pianoroll.js"></script>
   <script src="/static/player.js"></script>
 </body>
