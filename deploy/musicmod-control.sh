@@ -1,9 +1,12 @@
 #!/bin/bash
-# The dashboard runs as www-data and can't manage this user's services, so it
-# writes "start" or "stop" to a file and this (run as the user) acts on it.
+# Lets a program that runs as a different user (on the maintainer's machine,
+# a PHP dashboard running as www-data) start or stop this user's musicmod
+# service: it writes "start" or "stop" into a file, and this script, run by
+# musicmod-control.path as the owning user, acts on it.
+# Usage: musicmod-control.sh /path/to/control/request
 set -euo pipefail
 
-REQUEST=/var/www/projects/musicmod/control/request
+REQUEST=${1:?usage: musicmod-control.sh /path/to/request}
 
 [ -f "$REQUEST" ] || exit 0
 action=$(tr -d '[:space:]' < "$REQUEST")

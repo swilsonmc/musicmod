@@ -1,17 +1,28 @@
-# Phase 2 backend (FastAPI). Phase 1's stem-shootout deps are still needed —
-# this app reuses its separate.py directly, see app/separation.py.
+# Python packages for the musicmod app. Install with scripts/install.sh, which
+# also picks the right PyTorch build first (CPU-only unless you ask for GPU)
+# and installs basic-pitch the one way that works (see below).
+
+# Separation. audio-separator runs every model musicmod uses; 0.49.2 is the
+# first release that ships BS-Roformer-SW and fixes clicks between chunks.
+# Its dependencies, and the shootout's scoring tools, come from here:
 -r stem-shootout/requirements.txt
 
+# The web app
 fastapi
 uvicorn[standard]
 python-multipart
 python-dotenv
-PyMySQL
-audioread  # audio-separator's librosa path needs this; not pulled in automatically
+PyMySQL          # only used when MYSQL_HOST is set; SQLite needs nothing
+audioread        # audio-separator's librosa path needs it; not pulled in automatically
 
-# Phase 3 transcription. basic-pitch itself must be installed separately with
-# --no-deps (see README): its metadata demands TensorFlow < 2.15.1, which has no
-# Python 3.12 build, but it ships an ONNX model that runs on onnxruntime instead.
+# Transcription to MIDI. basic-pitch itself is installed separately with
+# --no-deps: its package metadata demands a TensorFlow that has no build for
+# current Pythons, but it ships an ONNX model that runs on onnxruntime
+# (already installed above) instead.
 pretty-midi
 mir-eval
-yt-dlp==2026.10.26
+librosa
+
+# YouTube downloads (the Downloads page). Updated to the newest release
+# before every download anyway, since YouTube changes often.
+yt-dlp

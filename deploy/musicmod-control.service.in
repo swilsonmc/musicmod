@@ -1,6 +1,7 @@
+# Made from deploy/musicmod-control.service.in by deploy/install-user-services.sh --control-dir.
 [Unit]
-Description=Apply a musicmod start/stop request written by the dashboard
+Description=Apply a musicmod start/stop request written by another program
 
 [Service]
 Type=oneshot
-ExecStart=/var/www/musicmod/deploy/musicmod-control.sh
+ExecStart=@REPO@/deploy/musicmod-control.sh @CONTROL_DIR@/request

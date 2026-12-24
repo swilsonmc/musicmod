@@ -1,8 +1,9 @@
+# Made from deploy/musicmod-control.path.in by deploy/install-user-services.sh --control-dir.
 [Unit]
-Description=Watch for musicmod start/stop requests from the /var/www dashboard
+Description=Watch for musicmod start/stop requests
 
 [Path]
-PathChanged=/var/www/projects/musicmod/control/request
+PathChanged=@CONTROL_DIR@/request
 Unit=musicmod-control.service
 
 [Install]

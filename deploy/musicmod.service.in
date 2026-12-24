@@ -1,15 +1,19 @@
+# Made from deploy/musicmod.service.in by deploy/install-user-services.sh.
+# Edit that template and re-run the script, rather than editing this copy.
 [Unit]
-Description=musicmod stem separation web app (http://127.0.0.1:8000)
-# No [Install] section on purpose: this never starts at boot or login, only on
-# request (dashboard Start button via musicmod-control.path, or systemctl).
+Description=musicmod stem separation web app (http://127.0.0.1:@PORT@)
+@INSTALL_COMMENT@
 
 [Service]
-WorkingDirectory=/var/www/musicmod
-# separate.py shells out to the bare `audio-separator` command, so the venv's bin/ must lead PATH.
-# bsr_venv is a second, separate venv (own PyTorch build, own deps) just for
-# `bs-roformer-infer` — see CLAUDE.md/HANDOFF.md for why it's kept apart
-# from musicmod/venv instead of installed into it directly.
-Environment=PATH=/var/www/musicmod/venv/bin:/var/www/projects/musicmod/tools/bsr_venv/bin:/usr/local/bin:/usr/bin:/bin
-ExecStart=/var/www/musicmod/venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
-StandardOutput=append:/var/www/projects/musicmod/storage/logs/server.log
+WorkingDirectory=@REPO@
+# Where the settings file is (see .env.example). The app reads it at startup.
+Environment=MUSICMOD_ENV_FILE=@ENV_FILE@
+# ffmpeg is a system program; everything else is found inside the venv.
+Environment=PATH=@REPO@/venv/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=@REPO@/venv/bin/python -m app --host 127.0.0.1 --port @PORT@
+StandardOutput=append:@LOG_FILE@
 StandardError=inherit
+# A separation can take an hour; give a running model time to be stopped
+# cleanly. Unfinished work is resumed at the next start (see app/jobs.py).
+TimeoutStopSec=20
+@INSTALL_SECTION@

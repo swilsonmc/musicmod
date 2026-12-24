@@ -10,6 +10,18 @@
 *.pt
 *.onnx
 *.ckpt
+*.th
+*.m4a
+*.mp4
+*.webm
+*.mkv
+
+# The app's own working data: uploads, stems, MIDI, downloaded models, the
+# SQLite database, logs. Lives in ./storage unless STORAGE_ROOT says otherwise.
+storage/
+*.db
+*.db-wal
+*.db-shm
 
 # Fully regenerable by re-running the shootout, and its manifest.json
 # holds this machine's absolute paths anyway - never meaningful to commit.
@@ -26,8 +38,7 @@ venv/
 # OS
 .DS_Store
 
-# Secrets — the real file lives outside this repo entirely
-# (/var/www/projects/musicmod/.env), this is a defensive second layer only.
+# Settings and passwords (copy .env.example to .env).
 .env
 .env.*
 !.env.example
