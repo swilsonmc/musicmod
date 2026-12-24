@@ -16,21 +16,28 @@ Before adding a new pattern here, check the model's exact output filenames
 first (run it once, look at what it actually wrote) rather than guessing —
 and check the new substring doesn't appear in any model's own NAME, the
 same way "Kim_Vocal_2.onnx" collided with the "vocals" pattern (see the
-bug writeup in HANDOFF.md / stem-shootout/README.md). "guitar" and "piano"
+bug writeup in docs/RESEARCH_LOG.md / stem-shootout/README.md). "guitar" and "piano"
 were checked against htdemucs_6s.yaml's own name before being added below.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import os
+import platform
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 CANONICAL_PATTERNS = {
+    # Lead/backing first: a karaoke model's "(Backing Vocals)" label also
+    # contains "vocal", and the first match wins.
+    "lead_vocals": ["lead"],
+    "backing_vocals": ["backing", "bve"],
     "vocals": ["vocal"],
     "instrumental": ["instrumental"],
     "drums": ["drum"],
@@ -38,6 +45,15 @@ CANONICAL_PATTERNS = {
     "guitar": ["guitar"],
     "piano": ["piano"],
     "other": ["other"],
+    # Drum-kit parts, as MDX23C-DrumSep labels them: (kick) (snare) (toms)
+    # (hh) (ride) (crash). None of these substrings occur in any bucket
+    # label above, and labels (not whole filenames) are all that's matched.
+    "kick": ["kick"],
+    "snare": ["snare"],
+    "toms": ["tom"],
+    "hh": ["hh", "hihat", "hi-hat"],
+    "ride": ["ride"],
+    "crash": ["crash"],
 }
 
 
@@ -87,9 +103,11 @@ def canonicalize_outputs(model_dir: Path) -> dict[str, str]:
             # Defense in depth: two different output files mapped to the same
             # bucket, which would otherwise silently clobber one with the
             # other (exactly how the Kim_Vocal_2 bug above went unnoticed).
-            sys.exit(f"[separate] REFUSING to continue: both {manifest[canonical]!r} "
-                     f"and {produced!r} canonicalized to '{canonical}' — fix "
-                     f"canonicalize() for this model's naming convention first")
+            # An exception, not sys.exit(): the web app runs this inside a
+            # worker thread, where SystemExit would silently end the thread.
+            raise RuntimeError(f"[separate] REFUSING to continue: both {manifest[canonical]!r} "
+                               f"and {produced!r} canonicalized to '{canonical}' — fix "
+                               f"canonicalize() for this model's naming convention first")
         if produced != target:
             shutil.move(str(produced), str(target))
         # Absolute path, deliberately: this manifest is a transient artifact
@@ -137,24 +155,49 @@ def run_external_model(mixdown: Path, model: str, model_dir: Path) -> None:
     label_bs_roformer_outputs(model_dir, model)
 
 
+def audio_separator_exe() -> str:
+    """The audio-separator program installed next to the Python running this
+    (the same virtualenv's bin/ folder), so it is found whether or not that
+    folder is on PATH — e.g. when started as venv/bin/python without
+    activating the virtualenv. Falls back to whatever PATH finds."""
+    beside = Path(sys.executable).parent / "audio-separator"
+    return str(beside) if beside.exists() else (shutil.which("audio-separator") or "audio-separator")
+
+
+def model_file_dir() -> str | None:
+    """Where audio-separator keeps downloaded weights. Its own default is
+    /tmp/audio-separator-models, which a reboot wipes (a silent multi-GB
+    re-download). Set MUSICMOD_MODEL_DIR to share the web app's model
+    folder (storage/models) instead."""
+    return os.environ.get("MUSICMOD_MODEL_DIR")
+
+
 def run_model(mixdown: Path, model: str, output_dir: Path) -> dict[str, str]:
     model_dir = output_dir / model
     model_dir.mkdir(parents=True, exist_ok=True)
+    started = time.monotonic()
 
     if model in EXTERNAL_MODELS:
         run_external_model(mixdown, model, model_dir)
-        return canonicalize_outputs(model_dir)
+    else:
+        cmd = [
+            audio_separator_exe(),
+            str(mixdown),
+            "-m", model,
+            "--output_dir", str(model_dir),
+            "--output_format", "WAV",
+        ]
+        if model_file_dir():
+            cmd += ["--model_file_dir", model_file_dir()]
+        print(f"[separate] running: {' '.join(cmd)}", file=sys.stderr)
+        subprocess.run(cmd, check=True)
 
-    cmd = [
-        "audio-separator",
-        str(mixdown),
-        "-m", model,
-        "--output_dir", str(model_dir),
-        "--output_format", "WAV",
-    ]
-    print(f"[separate] running: {' '.join(cmd)}", file=sys.stderr)
-    subprocess.run(cmd, check=True)
-
+    # Wall-clock seconds on whatever machine ran it — speed matters as much
+    # as accuracy on CPU-only hardware, so record it next to the output.
+    (model_dir / "timing.json").write_text(json.dumps({
+        "seconds": round(time.monotonic() - started, 1),
+        "machine": platform.node(),
+    }))
     return canonicalize_outputs(model_dir)
 
 

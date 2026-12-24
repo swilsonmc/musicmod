@@ -9,6 +9,10 @@
   "bucket_mapping": "reference_mapping.json",
   "models": [
     "htdemucs_6s.yaml",
-    "bs_roformer_sw"
+    "bs_roformer_sw",
+    "BS-Roformer-SW.ckpt",
+    "melband_roformer_instvox_duality_v2.ckpt",
+    "vocals_mel_band_roformer.ckpt",
+    "mel_band_roformer_vocals_becruily.ckpt"
   ]
 }

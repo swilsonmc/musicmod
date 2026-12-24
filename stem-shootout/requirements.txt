@@ -1,6 +1,6 @@
 # Core separation library — wraps Demucs, MDX-Net, VR-arch, and
 # BS-Roformer/Mel-Band-Roformer checkpoints behind one interface.
-audio-separator[cpu]
+audio-separator[cpu]>=0.49.2
 
 # Standard SiSEC/MDX-challenge separation metrics (SDR/ISR/SIR/SAR).
 museval>=0.4
