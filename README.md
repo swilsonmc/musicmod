@@ -6,7 +6,7 @@ cloud service.**
 
 You give musicmod a song file (or a video, or a YouTube link). It uses
 open-source AI models to split the recording into separate tracks called
-**stems** — up to fifteen of them: lead vocals, backing vocals, kick, snare,
+**stems** — up to twelve of them: lead vocals, backing vocals, kick, snare,
 toms, hi-hat, ride, crash, bass, guitar, piano, and "everything else". You can
 then play the stems back together in perfect sync, mute or solo any of them,
 and see each one transcribed into MIDI notes on a piano roll you can edit,
