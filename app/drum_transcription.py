@@ -59,11 +59,13 @@ HIGH_ENERGY_OR_NOISE_THRESHOLD = 0.25
 #                 without it, a part that is nothing but bleed (the toms
 #                 stem of a song with no toms) still yields hits, because
 #                 its own "typical loud hit" is itself bleed.
-# Both chosen on half of MDB Drums and checked on the other half — see
-# stem-shootout/drums/README.md.
+# Both chosen on half of MDB Drums' labelled recordings and checked on the
+# other half (stem-shootout/drums/README.md). The kit floor is the one that
+# matters: 25-30 dB won on each half; above 30 dB the part gate stops
+# changing anything.
 PART_HOP = 256
 PART_GATE_DB = 30.0
-KIT_FLOOR_DB = 40.0
+KIT_FLOOR_DB = 30.0
 PART_PEAK_WINDOW_SEC = 0.04
 # Two hits of the same drum closer than this are one hit (flams aside, a
 # drummer can't re-strike one drum faster than ~30 ms).

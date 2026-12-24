@@ -125,6 +125,15 @@ def main() -> None:
     tracks = sorted(p.name[: -len("_Drum.wav")] for p in (args.dataset / "drum_only").glob("*_Drum.wav"))
     if not tracks:
         sys.exit(f"No drum_only/*_Drum.wav under {args.dataset}")
+    if args.parts_dir:
+        # Splitting all 23 takes hours on a CPU: score whichever tracks have
+        # been split so far, and the heuristic on the same ones.
+        split = [t for t in tracks if len(part_files(args.parts_dir, f"{t}_Drum")) >= 6]
+        if not split:
+            sys.exit(f"No track in {args.parts_dir} has all 6 kit parts yet")
+        if len(split) < len(tracks):
+            print(f"scoring the {len(split)} of {len(tracks)} tracks split so far", file=sys.stderr)
+        tracks = split
     refs = {t: load_reference(args.dataset / "class" / f"{t}_class.txt") for t in tracks}
 
     # Heuristic: one pass, no settings to choose.
@@ -135,7 +144,8 @@ def main() -> None:
         heur_counts[t] = {c: count(refs[t][c], est[c]) for c in CLASSES}
         for c in CLASSES:
             heur[c] = [a + b for a, b in zip(heur[c], heur_counts[t][c])]
-    results = {"dataset": f"MDB Drums ({len(tracks)} tracks)", "window_seconds": WINDOW, "heuristic": summarise(heur)}
+    results = {"dataset": f"MDB Drums ({len(tracks)} tracks)", "tracks": tracks,
+               "window_seconds": WINDOW, "heuristic": summarise(heur)}
     print("heuristic:", json.dumps(results["heuristic"]["all"]))
 
     if args.parts_dir:

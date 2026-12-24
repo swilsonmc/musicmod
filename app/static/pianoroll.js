@@ -157,8 +157,10 @@ function createPianoRoll(container, { getDuration, isDrum, onChange, getDrumSamp
   // yet — this roll isn't attached to the document at construction time —
   // so this has to match the CSS value directly, not detect it live.)
   const MIN_ROLL_HEIGHT = 80;
+  let userResized = false;
   resizeHandle.addEventListener('mousedown', (e) => {
     e.preventDefault();
+    userResized = true;
     const startY = e.clientY;
     const startHeight = viewport.clientHeight;
     resizeHandle.classList.add('dragging');
@@ -303,7 +305,7 @@ function createPianoRoll(container, { getDuration, isDrum, onChange, getDrumSamp
     const occupied = new Set(notes.map((n) => n[0]));
     const STAGGER_STEP = 20;
     const maxPositions = Math.max(1, Math.min(3, Math.floor((w - 24) / STAGGER_STEP) + 1));
-    const staggering = zoom <= 1 && maxPositions > 1;
+    const staggering = zoom <= 1 && maxPositions > 1 && rowH < 10; // rows already have room otherwise
     let i = 0;
     for (let p = hi; p >= lo; p--) {
       const isOccupied = occupied.has(p);
@@ -471,6 +473,14 @@ function createPianoRoll(container, { getDuration, isDrum, onChange, getDrumSamp
       notes = n.map((x) => x.slice());
       selected = new Set();
       history = [];
+      // A drum roll has one row per drum, and the toms and cymbals sit on
+      // neighbouring note numbers: at the standard height their names
+      // overprint each other. Give each row ~10px (kick to ride: ~180px),
+      // unless the user has sized this roll themselves.
+      if (isDrum && !userResized && notes.length) {
+        const [lo, hi] = pitchRange(notes);
+        viewport.style.height = `${Math.min(200, Math.max(MIN_ROLL_HEIGHT, (hi - lo + 1) * 10))}px`;
+      }
       applyZoom();
     },
     getNotes() { return notes.map((n) => n.slice()); },

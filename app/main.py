@@ -68,8 +68,20 @@ async def lifespan(_app: FastAPI):
     yield
 
 
+class RevalidatedStaticFiles(StaticFiles):
+    """Static files the browser must re-check before each use. Without
+    this, after an update the browser can keep running its cached copy of
+    the old JavaScript against the new server. Re-checking costs a tiny
+    "not modified" reply when nothing has changed."""
+
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 app = FastAPI(title="musicmod", lifespan=lifespan)
-app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+app.mount("/static", RevalidatedStaticFiles(directory=STATIC_DIR), name="static")
 
 UPLOAD_COLUMNS = (
     "id, original_filename, status, error, file_size_bytes, duration_seconds, progress, "
