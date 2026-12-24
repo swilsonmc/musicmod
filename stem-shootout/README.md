@@ -25,7 +25,7 @@ ground-truth separated audio for a commercially produced track. The plan:
 
 The models musicmod uses today, and the numbers behind each choice, are in
 [`docs/MODELS.md`](../docs/MODELS.md). In short: a Mel-Band Roformer for
-vocals (duality v2), BS-Roformer SW for drums, bass, guitar, piano and
+vocals (Kimberley Jensen's, since December 2026; duality v2 before), BS-Roformer SW for drums, bass, guitar, piano and
 other, MDX23C DrumSep for the drum kit, a Mel-Band Roformer karaoke model
 for lead/backing vocals. **[`LEADERBOARD.md`](./LEADERBOARD.md)** has every
 model's average per stem across the catalog; each song's own `results.md`

@@ -61,8 +61,9 @@ STEM_SHOOTOUT_SCRIPTS = REPO_ROOT / "stem-shootout" / "scripts"
 # measured. All four run through audio-separator, on CPU or GPU.
 
 # Vocals. A dedicated vocal model beats the vocals output of any
-# all-in-one model (measured: 11.6 vs 9.2 dB on our test song).
-VOCAL_MODEL = os.environ.get("VOCAL_MODEL", "melband_roformer_instvox_duality_v2.ckpt")
+# all-in-one model. Kimberley Jensen's Mel-Band Roformer replaced duality v2
+# in December 2026: as good or better on 12 songs, in half the time.
+VOCAL_MODEL = os.environ.get("VOCAL_MODEL", "vocals_mel_band_roformer.ckpt")
 
 # Drums, bass, guitar, piano and "other" in one pass. BS-Roformer-SW beat
 # htdemucs_6s on 17 of 18 guitar/piano/other comparisons, and turned piano

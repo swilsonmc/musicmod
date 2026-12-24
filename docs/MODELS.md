@@ -34,7 +34,7 @@ laptop (2014 quad-core i7, no usable GPU).
 
 | Step | Model (setting) | Author | Size | Speed |
 |---|---|---|---|---|
-| Vocals | `melband_roformer_instvox_duality_v2.ckpt` (`VOCAL_MODEL`) | unwa | 1.7 GB | ≈ 6.6× |
+| Vocals | `vocals_mel_band_roformer.ckpt` (`VOCAL_MODEL`) | Kimberley Jensen | 0.9 GB | ≈ 3.2× |
 | Drums, bass, guitar, piano, other | `BS-Roformer-SW.ckpt` (`INSTRUMENTAL_MODEL`) | jarredou | 0.7 GB | ≈ 8.8× |
 | Drum kit (optional) | `MDX23C-DrumSep-aufr33-jarredou.ckpt` (`DRUM_KIT_MODEL`) | aufr33, jarredou | 0.4 GB | ≈ 10× |
 | Lead & backing vocals (optional) | `mel_band_roformer_karaoke_becruily.ckpt` (`VOCAL_LAYERS_MODEL`) | becruily | 1.7 GB | ≈ 25× (estimate) |
@@ -49,11 +49,12 @@ each has its own license.
 ## Vocals
 
 The vocals come from a dedicated vocal model rather than from the 6-stem
-model's vocal output, because specialists win clearly (SDR, dB):
+model's vocal output, because specialists win clearly. The first round
+(October 2026; SDR, dB):
 
 | Model | A Light That Never Comes | Discipline | Nude | Average |
 |---|---|---|---|---|
-| **Mel-Band Roformer duality v2** (in use) | **11.60** | **-2.83** | **7.07** | **5.28** |
+| **Mel-Band Roformer duality v2** (in use until December 2026) | **11.60** | **-2.83** | **7.07** | **5.28** |
 | Demucs v4 fine-tuned (`htdemucs_ft`) | 6.35 | -3.01 | 6.44 | 3.26 |
 | Demucs v4 (`htdemucs`) | 6.29 | -3.55 | 6.30 | 3.01 |
 | MDX-Net Kim Vocal 2 | 7.66 | -4.48 | 5.70 | 2.96 |
@@ -62,12 +63,21 @@ model's vocal output, because specialists win clearly (SDR, dB):
 ("Discipline" is a hard case for every model: heavily processed vocals
 inside a dense industrial mix.)
 
-Two newer vocal models with higher published scores on the standard
-MUSDB18 benchmark, Kimberley Jensen's Mel-Band Roformer
-(`vocals_mel_band_roformer.ckpt`) and becruily's
-(`mel_band_roformer_vocals_becruily.ckpt`), are being measured on A Light
-That Never Comes (December 2026); this section will say whether either is
-worth the re-run.
+**December 2026: Kimberley Jensen's Mel-Band Roformer replaced duality
+v2.** On A Light That Never Comes it scored 12.04 dB against duality's
+11.64, and took 46 minutes against 96 on the same laptop under the same
+load. audio-separator publishes per-song scores on 11 songs of the MUSDB18
+benchmark for both: the median is a tie (12.60 vs 12.61), Kim's is ahead
+on 8 of the 11, and never behind by more than 0.09 dB. As good or better,
+in half the time. (Nude and Discipline, the other songs with real vocal
+stems, had no audio on the laptop where this was measured.)
+
+Songs separated before the switch keep their duality vocals; the player
+marks them "older model" and offers a re-run, which would gain at most a
+few tenths of a dB.
+
+A third candidate, becruily's vocal model
+(`mel_band_roformer_vocals_becruily.ckpt`), is still being measured.
 
 ## Drums, bass, guitar, piano, other
 

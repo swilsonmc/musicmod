@@ -188,9 +188,9 @@ minutes of work per minute of music:
 
 | Step | Model | Time per minute of song |
 |---|---|---|
-| Vocals | Mel-Band Roformer (duality v2) | ≈ 6.6 min |
+| Vocals | Mel-Band Roformer (Kim) | ≈ 3.2 min |
 | Drums, bass, guitar, piano, other | BS-Roformer SW | ≈ 8.8 min |
-| **Basic separation, total** | | **≈ 15 min** (a 4-minute song: about an hour) |
+| **Basic separation, total** | | **≈ 12 min** (a 4-minute song: about 50 minutes) |
 | Drum kit (on by default) | MDX23C DrumSep | ≈ 10 min |
 | Lead & backing vocals (optional) | Mel-Band Roformer karaoke | ≈ 25 min with its default settings (see [MODELS.md](docs/MODELS.md#lead-and-backing-vocals)) |
 | Transcription to MIDI | | well under a minute |
@@ -216,15 +216,19 @@ decibels — the standard score in separation research; higher is better,
 every +3 dB is roughly half the leftover error, and 10 dB or more sounds
 clean).
 
-Averages across the test songs where each model was scored:
+Average SDR across the test songs where each model was scored (dB):
 
 | Stem | Model musicmod uses | SDR | Runner-up | SDR |
 |---|---|---|---|---|
-| Vocals | Mel-Band Roformer duality v2 | **5.3** (11.6 on the clearest song) | Demucs v4 ft | 3.3 |
+| Vocals | Mel-Band Roformer (Kim) | **12.0** ¹ | Mel-Band Roformer duality v2 | 11.6 |
 | Drums | BS-Roformer SW | **18.3** | Demucs v4 6-stem | 13.9 |
 | Bass | BS-Roformer SW | **15.5** | Demucs v4 6-stem | 12.1 |
 | Guitar | BS-Roformer SW | **11.4** | Demucs v4 6-stem | 5.0 |
 | Piano | BS-Roformer SW | **9.4** | Demucs v4 6-stem | 3.1 |
+
+¹ Vocals: on A Light That Never Comes, the one test song whose audio was
+on hand when the vocal model was last changed; on 11 songs of the MUSDB18
+benchmark the two vocal models tie (median 12.6). Kim's runs in half the time.
 
 (BS-Roformer SW's averages were measured when it ran through a separate
 program. musicmod now runs it through audio-separator, which scored higher
