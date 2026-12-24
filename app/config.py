@@ -74,10 +74,12 @@ INSTRUMENTAL_MODEL = os.environ.get("INSTRUMENTAL_MODEL", "BS-Roformer-SW.ckpt")
 DRUM_KIT_MODEL = os.environ.get("DRUM_KIT_MODEL", "MDX23C-DrumSep-aufr33-jarredou.ckpt")
 VOCAL_LAYERS_MODEL = os.environ.get("VOCAL_LAYERS_MODEL", "mel_band_roformer_karaoke_becruily.ckpt")
 
-# How many overlapping windows the drum-kit model looks at each moment
-# through (2-50; empty = the model's own setting, 4). Time grows in
-# proportion. See docs/MODELS.md for what lowering it costs in accuracy.
+# How many overlapping windows a model looks at each moment through
+# (2-50; empty = the model's own setting: 4 for the drum-kit model, 8 for
+# the karaoke model). Its run time grows in proportion. See docs/MODELS.md
+# for what lowering it costs in accuracy.
 DRUM_KIT_OVERLAP = os.environ.get("DRUM_KIT_OVERLAP", "").strip()
+VOCAL_LAYERS_OVERLAP = os.environ.get("VOCAL_LAYERS_OVERLAP", "").strip()
 
 # Extra splits every new upload gets automatically, comma-separated step
 # names ("drum_kit", "vocal_layers"). The rest are a button per song.

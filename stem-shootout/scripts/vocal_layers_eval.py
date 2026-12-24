@@ -78,6 +78,7 @@ def main() -> None:
     ap.add_argument("--backing", required=True)
     ap.add_argument("--models", default="", help="comma-separated karaoke models (may be empty: baselines only)")
     ap.add_argument("--input", default="truth")
+    ap.add_argument("--overlap", type=int, help="override the models' window overlap (audio-separator --mdxc_overlap)")
     ap.add_argument("--out", type=Path)
     args = ap.parse_args()
 
@@ -112,20 +113,24 @@ def main() -> None:
     mid = mix.mean(axis=1, keepdims=True).repeat(2, axis=1)
     report("mid/side (lead = centre)", mid, mix - mid + floor())
 
+    extra = ["--mdxc_overlap", str(args.overlap)] if args.overlap else []
     for model in [m for m in args.models.split(",") if m]:
-        manifest = run_model(input_path, model, work)
+        name = f"{model} @ overlap {args.overlap}" if args.overlap else model
+        folder = f"{model}@ov{args.overlap}" if args.overlap else model
+        manifest = run_model(input_path, model, work, extra, folder)
         lead = next((manifest[l] for l in LEAD_LABELS if l in manifest), None)
         backing = next((manifest[l] for l in BACKING_LABELS if l in manifest), None)
         if not lead or not backing:
             print(f"{model}: unexpected outputs {sorted(manifest)}", file=sys.stderr)
             continue
-        timing = json.loads((work / model / "timing.json").read_text())
-        report(model, load_audio(Path(lead)), load_audio(Path(backing)),
+        timing = json.loads((work / folder / "timing.json").read_text())
+        report(name, load_audio(Path(lead)), load_audio(Path(backing)),
                outputs={"lead": Path(lead).name, "backing": Path(backing).name},
                seconds=timing["seconds"], audio_seconds=round(len(mix) / 44100, 1))
 
     text = json.dumps(results, indent=2)
-    out = args.out or song / f"vocal_layers_{'truth' if args.input == 'truth' else work.name}.json"
+    suffix = f"_ov{args.overlap}" if args.overlap else ""
+    out = args.out or song / f"vocal_layers_{'truth' if args.input == 'truth' else work.name}{suffix}.json"
     out.write_text(text + "\n")
     print(f"wrote {out}")
 

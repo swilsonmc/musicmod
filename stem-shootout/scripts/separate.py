@@ -141,8 +141,12 @@ def model_file_dir() -> str:
     return os.environ.get("MUSICMOD_MODEL_DIR") or str(default)
 
 
-def run_model(mixdown: Path, model: str, output_dir: Path) -> dict[str, str]:
-    model_dir = output_dir / model
+def run_model(mixdown: Path, model: str, output_dir: Path, extra_args: list[str] = (),
+              folder: str | None = None) -> dict[str, str]:
+    """extra_args go to audio-separator as they are (e.g. ["--mdxc_overlap",
+    "2"]); give such a run its own folder name so it doesn't mix with the
+    default run's output."""
+    model_dir = output_dir / (folder or model)
     model_dir.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
 
@@ -153,6 +157,7 @@ def run_model(mixdown: Path, model: str, output_dir: Path) -> dict[str, str]:
         "--output_dir", str(model_dir),
         "--output_format", "WAV",
         "--model_file_dir", model_file_dir(),
+        *extra_args,
     ]
     print(f"[separate] running: {' '.join(cmd)}", file=sys.stderr)
     subprocess.run(cmd, check=True)

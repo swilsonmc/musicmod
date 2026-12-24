@@ -1,0 +1,556 @@
+{
+  "dataset": "MDB Drums (7 tracks)",
+  "tracks": [
+    "MusicDelta_80sRock",
+    "MusicDelta_Beatles",
+    "MusicDelta_BebopJazz",
+    "MusicDelta_Britpop",
+    "MusicDelta_CoolJazz",
+    "MusicDelta_Country1",
+    "MusicDelta_Disco"
+  ],
+  "window_seconds": 0.05,
+  "heuristic": {
+    "KD": {
+      "precision": 0.971,
+      "recall": 0.575,
+      "f": 0.722,
+      "hits": 407
+    },
+    "SD": {
+      "precision": 0.333,
+      "recall": 0.008,
+      "f": 0.015,
+      "hits": 1016
+    },
+    "HH": {
+      "precision": 0.475,
+      "recall": 0.684,
+      "f": 0.56,
+      "hits": 1151
+    },
+    "TT": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "f": 0.0,
+      "hits": 30
+    },
+    "CY": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "f": 0.0,
+      "hits": 19
+    },
+    "all": {
+      "precision": 0.535,
+      "recall": 0.392,
+      "f": 0.453,
+      "hits": 2623
+    }
+  },
+  "parts": {
+    "model": "MDX23C-DrumSep-aufr33-jarredou.ckpt",
+    "per_setting_all_tracks": {
+      "gate 15 / floor 20": {
+        "precision": 0.911,
+        "recall": 0.541,
+        "f": 0.679,
+        "hits": 2623
+      },
+      "gate 15 / floor 25": {
+        "precision": 0.88,
+        "recall": 0.671,
+        "f": 0.761,
+        "hits": 2623
+      },
+      "gate 15 / floor 30": {
+        "precision": 0.841,
+        "recall": 0.739,
+        "f": 0.787,
+        "hits": 2623
+      },
+      "gate 15 / floor 35": {
+        "precision": 0.823,
+        "recall": 0.742,
+        "f": 0.78,
+        "hits": 2623
+      },
+      "gate 15 / floor 40": {
+        "precision": 0.802,
+        "recall": 0.742,
+        "f": 0.771,
+        "hits": 2623
+      },
+      "gate 15 / floor 50": {
+        "precision": 0.614,
+        "recall": 0.742,
+        "f": 0.672,
+        "hits": 2623
+      },
+      "gate 15 / floor 200": {
+        "precision": 0.33,
+        "recall": 0.742,
+        "f": 0.457,
+        "hits": 2623
+      },
+      "gate 20 / floor 20": {
+        "precision": 0.901,
+        "recall": 0.561,
+        "f": 0.691,
+        "hits": 2623
+      },
+      "gate 20 / floor 25": {
+        "precision": 0.869,
+        "recall": 0.692,
+        "f": 0.771,
+        "hits": 2623
+      },
+      "gate 20 / floor 30": {
+        "precision": 0.834,
+        "recall": 0.771,
+        "f": 0.802,
+        "hits": 2623
+      },
+      "gate 20 / floor 35": {
+        "precision": 0.79,
+        "recall": 0.791,
+        "f": 0.79,
+        "hits": 2623
+      },
+      "gate 20 / floor 40": {
+        "precision": 0.768,
+        "recall": 0.792,
+        "f": 0.78,
+        "hits": 2623
+      },
+      "gate 20 / floor 50": {
+        "precision": 0.6,
+        "recall": 0.792,
+        "f": 0.683,
+        "hits": 2623
+      },
+      "gate 20 / floor 200": {
+        "precision": 0.306,
+        "recall": 0.792,
+        "f": 0.442,
+        "hits": 2623
+      },
+      "gate 25 / floor 20": {
+        "precision": 0.901,
+        "recall": 0.561,
+        "f": 0.691,
+        "hits": 2623
+      },
+      "gate 25 / floor 25": {
+        "precision": 0.867,
+        "recall": 0.713,
+        "f": 0.782,
+        "hits": 2623
+      },
+      "gate 25 / floor 30": {
+        "precision": 0.831,
+        "recall": 0.792,
+        "f": 0.811,
+        "hits": 2623
+      },
+      "gate 25 / floor 35": {
+        "precision": 0.788,
+        "recall": 0.812,
+        "f": 0.8,
+        "hits": 2623
+      },
+      "gate 25 / floor 40": {
+        "precision": 0.75,
+        "recall": 0.815,
+        "f": 0.782,
+        "hits": 2623
+      },
+      "gate 25 / floor 50": {
+        "precision": 0.588,
+        "recall": 0.816,
+        "f": 0.684,
+        "hits": 2623
+      },
+      "gate 25 / floor 200": {
+        "precision": 0.287,
+        "recall": 0.816,
+        "f": 0.425,
+        "hits": 2623
+      },
+      "gate 30 / floor 20": {
+        "precision": 0.901,
+        "recall": 0.561,
+        "f": 0.691,
+        "hits": 2623
+      },
+      "gate 30 / floor 25": {
+        "precision": 0.867,
+        "recall": 0.713,
+        "f": 0.782,
+        "hits": 2623
+      },
+      "gate 30 / floor 30": {
+        "precision": 0.833,
+        "recall": 0.813,
+        "f": 0.823,
+        "hits": 2623
+      },
+      "gate 30 / floor 35": {
+        "precision": 0.79,
+        "recall": 0.832,
+        "f": 0.811,
+        "hits": 2623
+      },
+      "gate 30 / floor 40": {
+        "precision": 0.753,
+        "recall": 0.836,
+        "f": 0.792,
+        "hits": 2623
+      },
+      "gate 30 / floor 50": {
+        "precision": 0.581,
+        "recall": 0.837,
+        "f": 0.686,
+        "hits": 2623
+      },
+      "gate 30 / floor 200": {
+        "precision": 0.276,
+        "recall": 0.837,
+        "f": 0.415,
+        "hits": 2623
+      },
+      "gate 35 / floor 20": {
+        "precision": 0.901,
+        "recall": 0.561,
+        "f": 0.691,
+        "hits": 2623
+      },
+      "gate 35 / floor 25": {
+        "precision": 0.867,
+        "recall": 0.713,
+        "f": 0.782,
+        "hits": 2623
+      },
+      "gate 35 / floor 30": {
+        "precision": 0.833,
+        "recall": 0.813,
+        "f": 0.823,
+        "hits": 2623
+      },
+      "gate 35 / floor 35": {
+        "precision": 0.792,
+        "recall": 0.851,
+        "f": 0.821,
+        "hits": 2623
+      },
+      "gate 35 / floor 40": {
+        "precision": 0.754,
+        "recall": 0.855,
+        "f": 0.802,
+        "hits": 2623
+      },
+      "gate 35 / floor 50": {
+        "precision": 0.578,
+        "recall": 0.856,
+        "f": 0.69,
+        "hits": 2623
+      },
+      "gate 35 / floor 200": {
+        "precision": 0.273,
+        "recall": 0.856,
+        "f": 0.414,
+        "hits": 2623
+      },
+      "gate 40 / floor 20": {
+        "precision": 0.901,
+        "recall": 0.561,
+        "f": 0.691,
+        "hits": 2623
+      },
+      "gate 40 / floor 25": {
+        "precision": 0.867,
+        "recall": 0.713,
+        "f": 0.782,
+        "hits": 2623
+      },
+      "gate 40 / floor 30": {
+        "precision": 0.833,
+        "recall": 0.813,
+        "f": 0.823,
+        "hits": 2623
+      },
+      "gate 40 / floor 35": {
+        "precision": 0.792,
+        "recall": 0.851,
+        "f": 0.821,
+        "hits": 2623
+      },
+      "gate 40 / floor 40": {
+        "precision": 0.755,
+        "recall": 0.868,
+        "f": 0.808,
+        "hits": 2623
+      },
+      "gate 40 / floor 50": {
+        "precision": 0.58,
+        "recall": 0.869,
+        "f": 0.696,
+        "hits": 2623
+      },
+      "gate 40 / floor 200": {
+        "precision": 0.271,
+        "recall": 0.869,
+        "f": 0.414,
+        "hits": 2623
+      },
+      "gate 50 / floor 20": {
+        "precision": 0.901,
+        "recall": 0.561,
+        "f": 0.691,
+        "hits": 2623
+      },
+      "gate 50 / floor 25": {
+        "precision": 0.867,
+        "recall": 0.713,
+        "f": 0.782,
+        "hits": 2623
+      },
+      "gate 50 / floor 30": {
+        "precision": 0.833,
+        "recall": 0.813,
+        "f": 0.823,
+        "hits": 2623
+      },
+      "gate 50 / floor 35": {
+        "precision": 0.792,
+        "recall": 0.851,
+        "f": 0.821,
+        "hits": 2623
+      },
+      "gate 50 / floor 40": {
+        "precision": 0.755,
+        "recall": 0.868,
+        "f": 0.808,
+        "hits": 2623
+      },
+      "gate 50 / floor 50": {
+        "precision": 0.575,
+        "recall": 0.877,
+        "f": 0.695,
+        "hits": 2623
+      },
+      "gate 50 / floor 200": {
+        "precision": 0.266,
+        "recall": 0.878,
+        "f": 0.409,
+        "hits": 2623
+      }
+    },
+    "folds": [
+      {
+        "fold": "tuned on odd, scored on even",
+        "gate_db": 30.0,
+        "kit_floor_db": 30.0,
+        "scores": {
+          "KD": {
+            "precision": 0.984,
+            "recall": 1.0,
+            "f": 0.992,
+            "hits": 127
+          },
+          "SD": {
+            "precision": 0.738,
+            "recall": 0.77,
+            "f": 0.754,
+            "hits": 135
+          },
+          "HH": {
+            "precision": 0.967,
+            "recall": 0.948,
+            "f": 0.958,
+            "hits": 155
+          },
+          "TT": {
+            "precision": 0.889,
+            "recall": 0.533,
+            "f": 0.667,
+            "hits": 30
+          },
+          "CY": {
+            "precision": 0.02,
+            "recall": 1.0,
+            "f": 0.04,
+            "hits": 1
+          },
+          "all": {
+            "precision": 0.808,
+            "recall": 0.882,
+            "f": 0.843,
+            "hits": 448
+          }
+        },
+        "heuristic_same_tracks": {
+          "KD": {
+            "precision": 0.942,
+            "recall": 0.764,
+            "f": 0.843,
+            "hits": 127
+          },
+          "SD": {
+            "precision": 0.111,
+            "recall": 0.015,
+            "f": 0.026,
+            "hits": 135
+          },
+          "HH": {
+            "precision": 0.406,
+            "recall": 0.555,
+            "f": 0.469,
+            "hits": 155
+          },
+          "TT": {
+            "precision": 0.0,
+            "recall": 0.0,
+            "f": 0.0,
+            "hits": 30
+          },
+          "CY": {
+            "precision": 0.0,
+            "recall": 0.0,
+            "f": 0.0,
+            "hits": 1
+          },
+          "all": {
+            "precision": 0.556,
+            "recall": 0.413,
+            "f": 0.474,
+            "hits": 448
+          }
+        }
+      },
+      {
+        "fold": "tuned on even, scored on odd",
+        "gate_db": 20.0,
+        "kit_floor_db": 25.0,
+        "scores": {
+          "KD": {
+            "precision": 0.909,
+            "recall": 0.996,
+            "f": 0.951,
+            "hits": 280
+          },
+          "SD": {
+            "precision": 0.84,
+            "recall": 0.502,
+            "f": 0.628,
+            "hits": 881
+          },
+          "HH": {
+            "precision": 0.897,
+            "recall": 0.699,
+            "f": 0.786,
+            "hits": 996
+          },
+          "TT": {
+            "precision": 0.0,
+            "recall": 0.0,
+            "f": 0.0,
+            "hits": 0
+          },
+          "CY": {
+            "precision": 0.818,
+            "recall": 0.5,
+            "f": 0.621,
+            "hits": 18
+          },
+          "all": {
+            "precision": 0.88,
+            "recall": 0.656,
+            "f": 0.752,
+            "hits": 2175
+          }
+        },
+        "heuristic_same_tracks": {
+          "KD": {
+            "precision": 0.993,
+            "recall": 0.489,
+            "f": 0.656,
+            "hits": 280
+          },
+          "SD": {
+            "precision": 1.0,
+            "recall": 0.007,
+            "f": 0.014,
+            "hits": 881
+          },
+          "HH": {
+            "precision": 0.485,
+            "recall": 0.704,
+            "f": 0.574,
+            "hits": 996
+          },
+          "TT": {
+            "precision": 0.0,
+            "recall": 0.0,
+            "f": 0.0,
+            "hits": 0
+          },
+          "CY": {
+            "precision": 0.0,
+            "recall": 0.0,
+            "f": 0.0,
+            "hits": 18
+          },
+          "all": {
+            "precision": 0.531,
+            "recall": 0.388,
+            "f": 0.448,
+            "hits": 2175
+          }
+        }
+      }
+    ],
+    "app_default": {
+      "gate_db": 30.0,
+      "kit_floor_db": 30.0,
+      "all_tracks": {
+        "KD": {
+          "precision": 0.916,
+          "recall": 0.998,
+          "f": 0.955,
+          "hits": 407
+        },
+        "SD": {
+          "precision": 0.825,
+          "recall": 0.645,
+          "f": 0.724,
+          "hits": 1016
+        },
+        "HH": {
+          "precision": 0.841,
+          "recall": 0.903,
+          "f": 0.871,
+          "hits": 1151
+        },
+        "TT": {
+          "precision": 0.842,
+          "recall": 0.533,
+          "f": 0.653,
+          "hits": 30
+        },
+        "CY": {
+          "precision": 0.235,
+          "recall": 0.842,
+          "f": 0.368,
+          "hits": 19
+        },
+        "all": {
+          "precision": 0.833,
+          "recall": 0.813,
+          "f": 0.823,
+          "hits": 2623
+        }
+      }
+    }
+  }
+}

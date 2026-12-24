@@ -105,6 +105,7 @@ STEPS: dict[str, Step] = {
          "lead_vocals": "lead_vocals", "backing_vocals": "backing_vocals"},
         optional=True,
         labels={"lead_vocals": "lead vocals", "backing_vocals": "backing vocals"},
+        overlap_setting="VOCAL_LAYERS_OVERLAP",
     ),
 }
 BASE_STEPS = ("vocals", "instruments")
