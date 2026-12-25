@@ -1802,3 +1802,54 @@ Drum-kit model at overlap 2 instead of its default 4 (half the time): still runn
 `instruments` step (adds guitar and piano, better drums/bass/other). The
 first ones finished during the session with six stems and six MIDI tracks
 each; the queue was still working through the rest when this was written.
+
+## The models move to a second computer (2026-12-24, evening)
+
+**Why.** By the afternoon the laptop had sat at full CPU for about six
+hours: the app's queue plus five measurement runs from the review above
+(two karaoke-overlap scorings, a DrumSep overlap run, the paused MDB drum
+run and the becruily vocal shootout), all at once on four cores, load
+average 22. Everything was stopped. The queue (50 jobs, roughly 2-3 days
+of CPU) was paused and the unfinished measurements were abandoned, to be
+re-run one at a time. The lesson is now in CLAUDE.md: one heavy model run
+at a time on the laptop, long batches elsewhere.
+
+**What changed.** A new optional setting, `SEPARATION_HOST`, makes
+`separation.run_model` hand each model run to another computer over SSH.
+It copies the input there with rsync, runs the same `audio-separator`
+command there (tqdm's progress comes back through the connection and
+feeds the same progress parser), and copies the stems back into the local
+model folder. Reuse, manifests, MIDI and the database don't know the
+difference. Two details mattered:
+
+- **Stopping the remote model.** Killing the local `ssh` doesn't kill
+  the remote process; without a terminal it carries on. The remote script
+  therefore starts the model in the background and runs `cat` on the
+  connection's input. When the connection closes (Cancel, musicmod
+  stopped, the laptop gone), `cat` ends and kills the model. Tested
+  both Cancel and killing the server mid-run: nothing was left running
+  on the other machine.
+- **An unreachable computer must not fail the queue.** If it did, a
+  switched-off machine would turn 50 queued jobs into 50 errors in a
+  minute. `HostUnavailable` (ssh exit 255, an rsync network error, the
+  folder or install missing) puts the job back in the queue with a
+  "Waiting: …" note, shown in the player's banner, and the worker sleeps
+  five minutes before trying again.
+
+**The second computer** is mintbox: an Intel Core i5-6500 (4 cores, no
+GPU), 38 GB RAM, Linux Mint 20. Its Python is 3.8, too old for current
+PyTorch and audio-separator, and there are no admin rights there. So the
+venv was built on a standalone CPython 3.12.16 (python-build-standalone
+release 20261215, SHA-256 checked against the release's SHA256SUMS),
+unpacked in the home folder. Its first install failed compiling diffq:
+standalone Pythons are built with clang and ask for it by name, and
+mintbox has only gcc. `install.sh` now falls back to the system compiler
+in that case, which also helps anyone using a `uv`-installed Python.
+
+**Speed.** On an 8-second test clip, with model loading included, mintbox
+took 5.9× real time for vocals, 8.4× for instruments and 7.9× for the
+drum kit. On the first full song ("Ladder", 98 chunks) BS-Roformer SW ran
+at about 33 s per chunk. The laptop managed 108 s per chunk that morning
+under contention; its uncontended speed is roughly half that, so mintbox
+is somewhat faster, not dramatically. The real gain is that the laptop
+stays free: during the run its load average was about 0.5.
