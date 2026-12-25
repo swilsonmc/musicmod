@@ -77,9 +77,16 @@ copied to mintbox, run there over SSH and copied back (`app/separation.py`,
   that's missing is downloaded there on first use. Each run's files sit in
   `storage/remote-runs/<hash>/` there and are deleted when the stems are
   back.
-- **When mintbox is off** (it is sometimes; it is also the backup target),
-  jobs wait in the queue with "Waiting: can't reach mintbox…" and the worker
-  tries again every 5 minutes. Nothing fails.
+- **mintbox is someone's everyday desktop**: a person is usually logged in
+  at its screen, and it is shut down most evenings (around 21:00) and
+  started again late morning. So the project `.env` sets `JOB_NICENESS=19`
+  (lowest CPU priority, used for the remote model runs too): whatever that
+  person is doing comes first. Don't raise it, and don't start anything else
+  heavy there while they're using it.
+- **When mintbox is off** (overnight, or anytime; it is also the backup
+  target), jobs wait in the queue with "Waiting: can't reach mintbox…" and
+  the worker tries again every 5 minutes. Nothing fails, but a model run cut
+  off by a shutdown starts over (up to about an hour lost).
 - **Shootout measurements** go to mintbox too, one at a time, from its own
   checkout; copy the song data across first (`stem-shootout/data` is in git
   but the audio isn't).
