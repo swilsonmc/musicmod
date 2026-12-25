@@ -77,10 +77,11 @@ VOCAL_LAYERS_MODEL = os.environ.get("VOCAL_LAYERS_MODEL", "mel_band_roformer_kar
 
 # How many overlapping windows a model looks at each moment through
 # (2-50; empty = the model's own setting: 4 for the drum-kit model, 8 for
-# the karaoke model). Its run time grows in proportion. See docs/MODELS.md
-# for what lowering it costs in accuracy.
+# the karaoke model). Its run time grows in proportion. The karaoke model
+# scored the same at 2 as at its own 8 while taking a quarter of the time
+# (docs/MODELS.md), so 2 is the default here.
 DRUM_KIT_OVERLAP = os.environ.get("DRUM_KIT_OVERLAP", "").strip()
-VOCAL_LAYERS_OVERLAP = os.environ.get("VOCAL_LAYERS_OVERLAP", "").strip()
+VOCAL_LAYERS_OVERLAP = os.environ.get("VOCAL_LAYERS_OVERLAP", "2").strip()
 
 # Extra splits every new upload gets automatically, comma-separated step
 # names ("drum_kit", "vocal_layers"). The rest are a button per song.

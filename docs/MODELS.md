@@ -37,7 +37,7 @@ laptop (2014 quad-core i7, no usable GPU).
 | Vocals | `vocals_mel_band_roformer.ckpt` (`VOCAL_MODEL`) | Kimberley Jensen | 0.9 GB | ≈ 3.2× |
 | Drums, bass, guitar, piano, other | `BS-Roformer-SW.ckpt` (`INSTRUMENTAL_MODEL`) | jarredou | 0.7 GB | ≈ 8.8× |
 | Drum kit (optional) | `MDX23C-DrumSep-aufr33-jarredou.ckpt` (`DRUM_KIT_MODEL`) | aufr33, jarredou | 0.4 GB | ≈ 10× |
-| Lead & backing vocals (optional) | `mel_band_roformer_karaoke_becruily.ckpt` (`VOCAL_LAYERS_MODEL`) | becruily | 1.7 GB | ≈ 25× (estimate) |
+| Lead & backing vocals (optional) | `mel_band_roformer_karaoke_becruily.ckpt` (`VOCAL_LAYERS_MODEL`) | becruily | 1.7 GB | ≈ 7× (estimate) |
 
 All four run through
 [python-audio-separator](https://github.com/nomadkaraoke/python-audio-separator),
@@ -150,12 +150,26 @@ with the real vocals as input. Two no-model baselines set the bar: calling
 the whole input "lead" scores lead 3.48 dB, backing 0.0 dB; taking the
 centre of the stereo image as lead and the sides as backing does no better
 (3.33 / 0.0), because this song's backing vocals are mixed in the centre
-too. The karaoke model's own score is being measured.
+too.
 
-The karaoke model's default settings look at each moment through 8
-overlapping windows (the vocal model uses 2), which makes this step about
-four times slower than the vocal step. `VOCAL_LAYERS_OVERLAP=2` would make
-it about as fast; what that costs in quality is being measured.
+The karaoke model was scored on a 60-second stretch of the song (1:35 to
+2:35, where lead and backing vocals overlap most), on which the baselines
+score lead 3.23 dB and backing 0.0 dB:
+
+| karaoke model (becruily) | lead | backing | time on mintbox |
+|---|---|---|---|
+| overlap 8 (the model's own setting) | 11.97 dB | 5.62 dB | 48 min |
+| **overlap 2 (musicmod's default)** | **12.08 dB** | **5.62 dB** | **13 min** |
+
+So it lifts the lead by almost 9 dB over doing nothing and pulls out
+backing vocals that the baselines cannot separate at all. The overlap
+setting is how many overlapping windows the model looks at each moment
+through before averaging them; run time grows in proportion. Here 2
+windows scored the same as 8 in about a quarter of the time, so musicmod
+sets `VOCAL_LAYERS_OVERLAP=2` (the vocal model uses 2 as well). One
+excerpt of one song is a small test; set it back to 8 if you hear a
+difference. (Both runs shared a busy computer with other work, so the
+times are long; their ratio is what counts.)
 
 ## Tried and not used
 

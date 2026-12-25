@@ -192,7 +192,7 @@ minutes of work per minute of music:
 | Drums, bass, guitar, piano, other | BS-Roformer SW | ≈ 8.8 min |
 | **Basic separation, total** | | **≈ 12 min** (a 4-minute song: about 50 minutes) |
 | Drum kit (on by default) | MDX23C DrumSep | ≈ 10 min |
-| Lead & backing vocals (optional) | Mel-Band Roformer karaoke | ≈ 25 min with its default settings (see [MODELS.md](docs/MODELS.md#lead-and-backing-vocals)) |
+| Lead & backing vocals (optional) | Mel-Band Roformer karaoke | ≈ 7 min (see [MODELS.md](docs/MODELS.md#lead-and-backing-vocals)) |
 | Transcription to MIDI | | well under a minute |
 
 So a 4-minute song with the default settings (basic separation plus the
@@ -253,6 +253,7 @@ every setting. The ones people most often want:
 | `MYSQL_HOST` (+ `MYSQL_DATABASE`, `MYSQL_USER`, `MYSQL_PASSWORD`) | not set → SQLite | Use a MySQL/MariaDB database instead of the built-in SQLite file. |
 | `AUTO_EXTRA_STEPS` | `drum_kit` | Extra splits every upload gets without asking: `drum_kit`, `vocal_layers`, both (comma-separated), or empty for none. |
 | `VOCAL_MODEL`, `INSTRUMENTAL_MODEL`, `DRUM_KIT_MODEL`, `VOCAL_LAYERS_MODEL` | see [`docs/MODELS.md`](docs/MODELS.md) | Which model does each step. Any name from `venv/bin/audio-separator --list_models`. |
+| `DRUM_KIT_OVERLAP`, `VOCAL_LAYERS_OVERLAP` | model's own (4), `2` | How many overlapping windows the drum-kit and karaoke models average; run time grows in proportion. See [`docs/MODELS.md`](docs/MODELS.md). |
 | `JOB_NICENESS` | `10` | How politely separation shares the CPU (0 = normal priority, 19 = lowest). |
 | `SEPARATION_HOST` (+ `SEPARATION_HOST_DIR`) | not set → this computer | Run the AI models on another computer over SSH; see below. |
 

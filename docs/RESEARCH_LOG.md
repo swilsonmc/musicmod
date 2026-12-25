@@ -1758,7 +1758,7 @@ Comes, input = the real lead + backing vocal tracks summed, SDR dB:
 |---|---|---|
 | no split (lead = everything) | 3.48 | -0.01 |
 | centre vs sides | 3.33 | -0.03 |
-| karaoke model (becruily), overlap 8 and 2 | still running | |
+| karaoke model (becruily), overlap 8 and 2 | measured on an excerpt, see the next entry | |
 
 The centre/sides baseline does nothing here: this song's backing vocals
 are mixed in the centre too. (museval refuses an estimate whose channels
@@ -1861,6 +1861,24 @@ runs there use the lowest CPU priority (`JOB_NICENESS=19`), and the queue
 waits overnight. The 49 waiting jobs need about 47 hours of mintbox time
 (instruments 5, drum kit 12, lead/backing 30), so about five days at the
 hours it is usually on. Most of that is the karaoke model at its default
-overlap of 8, which is why its overlap is being measured next (on a
-60-second excerpt of A Light That Never Comes, where lead and backing
-vocals overlap most).
+overlap of 8, which is why its overlap was measured next.
+
+**Karaoke overlap: 2 is as good as 8.** On a 60-second excerpt of A Light
+That Never Comes (1:35-2:35, where lead and backing vocals overlap most),
+input = the real lead + backing tracks summed, SDR dB:
+
+| | lead | backing | time on mintbox |
+|---|---|---|---|
+| no split (lead = everything) | 3.23 | 0.00 | |
+| centre vs sides | 3.08 | -0.01 | |
+| becruily karaoke, overlap 8 (its own default) | 11.97 | 5.62 | 47 min 41 s |
+| becruily karaoke, overlap 2 | 12.08 | 5.62 | 12 min 54 s |
+
+Both runs shared mintbox with the queue, so the times are long; the ratio
+(3.6×) is what matters. `VOCAL_LAYERS_OVERLAP` now defaults to 2 in
+`config.py`. That takes the lead/backing jobs from about 30 hours of
+mintbox time to about 8, and the whole queue from about 47 hours to about
+25: roughly three days at mintbox's usual hours instead of five. One
+excerpt of one song is a thin test; the setting is easy to raise if a
+song sounds worse. Result files: `vocal_layers_truth_ov2.json` and
+`_ov8.json` in that excerpt's folder (song data, not in the repo).
