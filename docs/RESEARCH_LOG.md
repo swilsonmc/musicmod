@@ -1848,8 +1848,19 @@ in that case, which also helps anyone using a `uv`-installed Python.
 
 **Speed.** On an 8-second test clip, with model loading included, mintbox
 took 5.9× real time for vocals, 8.4× for instruments and 7.9× for the
-drum kit. On the first full song ("Ladder", 98 chunks) BS-Roformer SW ran
-at about 33 s per chunk. The laptop managed 108 s per chunk that morning
-under contention; its uncontended speed is roughly half that, so mintbox
-is somewhat faster, not dramatically. The real gain is that the laptop
-stays free: during the run its load average was about 0.5.
+drum kit. On the first full song ("Ladder", 7.6 minutes, 98 chunks)
+BS-Roformer SW ran at about 33 s per chunk, 7.1× real time. The laptop
+measured 8.8× when idle (README), and 20-28× that morning under
+contention. So mintbox is about a fifth faster than the laptop, not
+dramatically. The real gain is that the laptop stays free: during the run
+its load average was about 0.5.
+
+**mintbox is someone's everyday desktop.** It turned out to have a person
+logged in at its screen, and it is shut down most evenings. So the model
+runs there use the lowest CPU priority (`JOB_NICENESS=19`), and the queue
+waits overnight. The 49 waiting jobs need about 47 hours of mintbox time
+(instruments 5, drum kit 12, lead/backing 30), so about five days at the
+hours it is usually on. Most of that is the karaoke model at its default
+overlap of 8, which is why its overlap is being measured next (on a
+60-second excerpt of A Light That Never Comes, where lead and backing
+vocals overlap most).
