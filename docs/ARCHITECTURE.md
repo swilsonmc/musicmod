@@ -81,6 +81,20 @@ makes Retry and restarts cheap — only the step that was interrupted runs
 again — and what makes re-running a song after a model change touch only the
 steps whose model changed.
 
+**On another computer** (`SEPARATION_HOST` set). `run_model` does the reuse
+check here as usual. Then it checks the other computer answers over SSH and
+has an install (`check_host`), copies the input there with `rsync` into
+`storage/remote-runs/<hash of the local model folder>/in/`, and runs the same
+`audio-separator` command there through `ssh`. That command's output, tqdm
+progress included, comes back through the connection exactly as a local
+process's would. The stems are then copied back into the local model folder,
+and from there on nothing differs from a local run. The remote command runs
+the model in the background and watches the connection's input: when the
+connection closes (Cancel, musicmod stopped, network gone), it stops the
+model rather than leave it running unseen. A connection failure (ssh exit
+code 255, an rsync network error, the folder or install missing) raises
+`HostUnavailable`, which the worker treats as "wait", not "fail" (below).
+
 **Outdated steps.** `jobs.step_states` compares the model recorded on each
 stem with the model each step is set to use now (`config.MODEL_ALIASES`
 lists old names for the same model). A mismatch shows in the player as
@@ -103,6 +117,11 @@ app stops.
 - **After a restart** (`recover_after_restart`, at startup): jobs that were
   `running` are put back to `queued` and run again, reusing any model that had
   already finished.
+- **Other computer unreachable:** a job that raises `HostUnavailable` goes
+  back to `queued` with a "Waiting: …" note (shown in the player's queue
+  banner), and the worker sleeps `SEPARATION_HOST_RETRY_SECONDS` (default 300)
+  before trying again. Otherwise one switched-off computer would fail the
+  whole queue, job by job.
 - **Priority:** model processes run at a lower CPU priority
   (`JOB_NICENESS`, default 10), so the computer stays responsive.
 - **Time estimates:** every model run's duration and the song's length go in

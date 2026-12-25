@@ -47,11 +47,42 @@ Lenovo ThinkPad W541: Intel Core i7-4910MQ (4 cores / 8 threads, AVX2),
 27 GB RAM, 2 GB swap, **a spinning hard disk** (slow under parallel IO —
 loading a 1.7 GB model can take minutes while another job runs). Its NVIDIA
 Quadro K2100M is a Kepler card that current PyTorch no longer supports, so
-everything runs on the CPU. Run CPU-heavy research on `mintbox` when it is
-reachable (`ssh mintbox`; it was offline on 24 Dec 2026). Two heavy models at
-once roughly halve each one's speed and fill the swap: run one at a time.
-Measured speeds are in README.md, "How long it takes"; the app records every
-run in the `model_runs` table.
+everything runs on the CPU. Two heavy models at once roughly halve each
+one's speed and fill the swap. Measured speeds are in README.md, "How long it
+takes"; the app records every run in the `model_runs` table.
+
+**Since 24 Dec 2026 the app's models run on `mintbox`, not here** (next
+section). Before that the laptop sat at full CPU for hours, with the queue
+and five shootout runs going at once, until everything had to be stopped.
+Rule: at most one heavy model run on this laptop at a time, and long batches
+(shootout measurements, re-running many songs) go to mintbox.
+
+## Models run on mintbox
+
+Decided 24 Dec 2026. The project `.env` has
+`SEPARATION_HOST=mintbox` and `SEPARATION_HOST_DIR=projects/musicmod`. The
+laptop keeps the database, queue, player and MIDI step; every model run is
+copied to mintbox, run there over SSH and copied back (`app/separation.py`,
+"Running the model on another computer").
+
+- **mintbox**: Intel Core i5-6500 (4 cores, no usable GPU), 38 GB RAM, Linux
+  Mint 20 with Python 3.8 only, and no admin rights there. About as fast
+  as the laptop per job; the point is that the laptop stays free.
+- **Its install**: `~/projects/musicmod`, a clone of GitHub `main`. Only its
+  `venv/` and `storage/models/` are used, never its code or a server. The
+  venv is built with a standalone Python 3.12 (python-build-standalone
+  20261215, SHA-256 checked) in `~/projects/_tools/python-3.12`. To update
+  it: `ssh mintbox 'cd ~/projects/musicmod && git pull -q && PYTHON=~/projects/_tools/python-3.12/bin/python3 ./scripts/install.sh'`.
+- **Models** there were copied from this laptop's `storage/models`; a model
+  that's missing is downloaded there on first use. Each run's files sit in
+  `storage/remote-runs/<hash>/` there and are deleted when the stems are
+  back.
+- **When mintbox is off** (it is sometimes; it is also the backup target),
+  jobs wait in the queue with "Waiting: can't reach mintbox…" and the worker
+  tries again every 5 minutes. Nothing fails.
+- **Shootout measurements** go to mintbox too, one at a time, from its own
+  checkout; copy the song data across first (`stem-shootout/data` is in git
+  but the audio isn't).
 
 ## Python environment
 
@@ -99,8 +130,9 @@ deploy/install-user-services.sh --env-file /var/www/projects/musicmod/.env --con
   interrupted one is re-queued at startup. But the model that was running
   starts that step over, which can be an hour of CPU. Check what's running
   first: `curl -s 127.0.0.1:8000/api/jobs`.
-- User services stop when swilsonmc logs out (linger is off): a separation
-  in progress stops then, and resumes at the next start.
+- Linger is on for swilsonmc, so the service keeps running after logout; it
+  stops only on Stop, a restart or shutdown, and resumes queued work at the
+  next start.
 - Logs: `projects/musicmod/storage/logs/server.log` (append-only).
 
 ## YouTube downloads

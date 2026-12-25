@@ -98,3 +98,19 @@ MODEL_ALIASES = {"bs_roformer_sw": "BS-Roformer-SW.ckpt"}
 # Separation runs at lower CPU priority than everything else, so the computer
 # stays usable while a song takes an hour. 0 = normal priority, 19 = lowest.
 JOB_NICENESS = int(os.environ.get("JOB_NICENESS", "10"))
+
+# Run the AI models on another computer (optional; empty = on this one).
+# This computer keeps the queue, the database and the player. For each model
+# run it copies the input audio to SEPARATION_HOST over SSH, runs the model
+# there in a musicmod folder set up with ./scripts/install.sh, and copies the
+# stems back; MIDI is still made here (a few minutes a song). The value is an
+# SSH host name that logs in with a key, no password prompt. See the README,
+# "Running the models on another computer".
+SEPARATION_HOST = os.environ.get("SEPARATION_HOST", "").strip()
+# That musicmod folder on the other computer, relative to the SSH account's
+# home folder (or absolute). Its models live in its storage/models.
+SEPARATION_HOST_DIR = os.environ.get("SEPARATION_HOST_DIR", "musicmod").strip().removeprefix("~/") or "musicmod"
+# While the other computer can't be reached (switched off, asleep), jobs wait
+# in the queue and the worker tries again this often, in seconds, instead of
+# failing every job in turn.
+SEPARATION_HOST_RETRY_SECONDS = int(os.environ.get("SEPARATION_HOST_RETRY_SECONDS", "300"))

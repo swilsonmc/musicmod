@@ -850,7 +850,9 @@ async function refreshQueue() {
   const waiting = jobs.filter((j) => j.status === 'queued');
   const head = running
     ? `⚙️ Working on <a href="?upload=${running.upload_id}" data-upload="${running.upload_id}">${escapeHtml(running.original_filename)}</a> — ${escapeHtml(describeJob(running))}: ${escapeHtml(running.progress ? formatProgress(running.progress) : 'starting…')}`
-    : `⏳ ${waiting.length === 1 ? 'A job is' : `${waiting.length} jobs are`} waiting to start…`;
+    : `⏳ ${waiting.length === 1 ? 'A job is' : `${waiting.length} jobs are`} waiting to start…`
+      // Set when the computer that runs the models (SEPARATION_HOST) can't be reached.
+      + (waiting[0]?.progress?.startsWith('Waiting:') ? ` ${escapeHtml(waiting[0].progress)}` : '');
   const rows = jobs.map((j) => `<li>${j.status === 'running' ? '⚙️' : '⏳'} #${j.upload_id} ${escapeHtml(j.original_filename)} — ${escapeHtml(describeJob(j))}
       <button class="link-btn" data-cancel="${j.id}" title="Cancel this job">cancel</button></li>`).join('');
   queueBanner.innerHTML = `<div>${head}${running && waiting.length ? ` · ${waiting.length} more waiting` : ''}</div>

@@ -57,6 +57,14 @@ if ! command -v cc >/dev/null || [ "$py_headers" != True ]; then
   [ "$(uname -s)" = "Darwin" ] && hint="xcode-select --install"
   fail "a C compiler and Python's header files are needed to build one dependency. Install them with:  $hint"
 fi
+# Standalone Pythons (python-build-standalone, which is also what
+# `uv python install` gives you) were built with clang and ask for it by
+# name. Where clang isn't installed, build with the system's own compiler.
+py_cc=$("$PY" -c 'import sysconfig; print((sysconfig.get_config_var("CC") or "cc").split()[0])')
+if [ -z "${CC:-}" ] && ! command -v "$py_cc" >/dev/null; then
+  export CC=cc LDSHARED="cc -pthread -shared"
+  command -v c++ >/dev/null && export CXX=c++
+fi
 
 # --- 2. the virtual environment -----------------------------------------------------
 if [ ! -x venv/bin/python ]; then

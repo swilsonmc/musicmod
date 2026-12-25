@@ -14,7 +14,9 @@ and optionally through extra steps that split one of those stems further:
 Why two base models instead of one: no single model is best at everything
 — see docs/MODELS.md for the measurements. Every model runs through the
 `audio-separator` command-line tool, which downloads its weights on first
-use and works on CPU (slow) or an NVIDIA/Apple GPU (fast).
+use and works on CPU (slow) or an NVIDIA/Apple GPU (fast). With
+SEPARATION_HOST set, that tool runs on another computer over SSH instead
+(see run_model); everything else stays here.
 
 Output filenames are mapped to stem names by stem-shootout's own
 canonicalize_outputs(), imported rather than reimplemented: a naive version
@@ -24,10 +26,12 @@ the app and the measurement harness.
 """
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import threading
@@ -138,6 +142,12 @@ class Cancelled(Exception):
     """The job was cancelled from the UI while its model was running."""
 
 
+class HostUnavailable(Exception):
+    """SEPARATION_HOST can't be reached right now (switched off, asleep, network
+    down) or isn't set up. Not the job's fault: the worker puts the job back in
+    the queue and waits, instead of failing it and every job after it."""
+
+
 class _Running:
     """The one model subprocess running right now (jobs run one at a time),
     so a Cancel button can stop it."""
@@ -215,15 +225,116 @@ def ensure_model_downloaded(model: str, on_detail: Callable[[str], None]) -> Non
     the job in seconds rather than after 20+ minutes of CPU on the previous
     model (how a fresh laptop with an empty model cache once lost a whole
     run to a Wi-Fi drop). Returns immediately when already downloaded."""
-    on_detail(f"Checking the {model} model is downloaded (first use downloads it)…")
-    result = subprocess.run(
-        [_separate.audio_separator_exe(), "-m", model, "--download_model_only",
-         "--model_file_dir", str(config.MODELS_DIR)],
-        capture_output=True, text=True,
-    )
+    where = f" on {config.SEPARATION_HOST}" if config.SEPARATION_HOST else ""
+    on_detail(f"Checking the {model} model is downloaded{where} (first use downloads it)…")
+    if config.SEPARATION_HOST:
+        result = _run_remote(
+            f"venv/bin/audio-separator -m {shlex.quote(model)} --download_model_only "
+            f"--model_file_dir {REMOTE_MODELS_DIR}", timeout=3 * 3600)
+    else:
+        result = subprocess.run(
+            [_separate.audio_separator_exe(), "-m", model, "--download_model_only",
+             "--model_file_dir", str(config.MODELS_DIR)],
+            capture_output=True, text=True,
+        )
     print(result.stdout + result.stderr, flush=True)
     if result.returncode != 0:
         raise _failure(model, result.returncode, (result.stdout + result.stderr).splitlines()[-8:])
+
+
+# --- Running the model on another computer (SEPARATION_HOST) ------------------
+# Paths on that computer are relative to its musicmod folder
+# (SEPARATION_HOST_DIR), which every remote command cd's into first.
+
+REMOTE_MODELS_DIR = "storage/models"
+REMOTE_RUNS_DIR = "storage/remote-runs"
+_NO_FOLDER, _NO_INSTALL = 97, 98   # exit codes our own remote scripts use
+_RSYNC_CONNECTION_ERRORS = {5, 10, 12, 30, 35, 255}
+
+
+def _ssh_command() -> list[str]:
+    # BatchMode: never stop to ask for a password, there's nobody to type it.
+    # ServerAlive: notice a computer that vanished within ~2 minutes, not hours.
+    return ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15",
+            "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=4"]
+
+
+def _in_remote_folder(script: str) -> str:
+    return f"cd {shlex.quote(config.SEPARATION_HOST_DIR)} || exit {_NO_FOLDER}\n{script}"
+
+
+def _raise_if_unreachable(returncode: int, output: str) -> None:
+    host, folder = config.SEPARATION_HOST, config.SEPARATION_HOST_DIR
+    if returncode == 255:  # ssh's own code for "couldn't connect / connection lost"
+        last = (output.strip().splitlines() or ["no answer"])[-1]
+        raise HostUnavailable(f"can't reach {host} ({last})")
+    if returncode == _NO_FOLDER:
+        raise HostUnavailable(f"{host} has no folder {folder}: install musicmod there, or set SEPARATION_HOST_DIR")
+
+
+def _run_remote(script: str, timeout: float = 300) -> subprocess.CompletedProcess:
+    """One short shell script on SEPARATION_HOST, run inside its musicmod folder."""
+    try:
+        result = subprocess.run([*_ssh_command(), config.SEPARATION_HOST, _in_remote_folder(script)],
+                                capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise HostUnavailable(f"{config.SEPARATION_HOST} stopped answering") from None
+    _raise_if_unreachable(result.returncode, result.stderr)
+    return result
+
+
+def _rsync(source: str, destination: str) -> None:
+    result = subprocess.run(
+        ["rsync", "-a", "--partial", "--protect-args", "--timeout=120",
+         "-e", " ".join(_ssh_command()), source, destination],
+        capture_output=True, text=True,
+    )
+    if result.returncode == 0:
+        return
+    last = (result.stderr.strip().splitlines() or ["no message"])[-1]
+    if result.returncode in _RSYNC_CONNECTION_ERRORS:
+        raise HostUnavailable(f"copying to or from {config.SEPARATION_HOST} failed ({last})")
+    raise RuntimeError(f"Copying files to or from {config.SEPARATION_HOST} failed: {last}")
+
+
+def check_host() -> None:
+    """Raises HostUnavailable unless SEPARATION_HOST answers and has musicmod
+    installed. Also clears out runs abandoned there more than two days ago
+    (a cancelled job's copy of the song, say)."""
+    result = _run_remote(
+        f"test -x venv/bin/audio-separator || exit {_NO_INSTALL}\n"
+        f"[ -d {REMOTE_RUNS_DIR} ] && find {REMOTE_RUNS_DIR} -mindepth 1 -maxdepth 1 -mtime +2 "
+        f"-exec rm -rf {{}} + ; exit 0", timeout=60)
+    if result.returncode == _NO_INSTALL:
+        raise HostUnavailable(f"{config.SEPARATION_HOST} has no musicmod install in "
+                              f"{config.SEPARATION_HOST_DIR}: run ./scripts/install.sh there")
+
+
+def _remote_run_dir(model_dir: Path) -> str:
+    # One folder per local model folder, so a retry reuses (and first clears) the same one.
+    return f"{REMOTE_RUNS_DIR}/{hashlib.sha1(str(model_dir).encode()).hexdigest()[:16]}"
+
+
+def _remote_model_script(run: str, input_name: str, model: str, extra_args: list[str]) -> str:
+    model_cmd = " ".join(shlex.quote(a) for a in [
+        "venv/bin/audio-separator", f"{run}/in/{input_name}", "-m", model,
+        "--output_dir", f"{run}/out", "--output_format", "WAV",
+        "--model_file_dir", REMOTE_MODELS_DIR, *extra_args,
+    ])
+    nice = f"nice -n {int(config.JOB_NICENESS)} " if config.JOB_NICENESS else ""
+    # The model runs in the background so the script can watch its own input,
+    # which closes when the connection does (Cancel pressed, musicmod stopped,
+    # this computer gone). Then the model is stopped too, rather than running
+    # on unseen for an hour.
+    return _in_remote_folder(f"""exec 3<&0
+{nice}{model_cmd} </dev/null &
+pid=$!
+( cat <&3 >/dev/null; kill $pid 2>/dev/null ) >/dev/null 2>&1 &
+watcher=$!
+wait $pid
+status=$?
+kill $watcher 2>/dev/null
+exit $status""")
 
 
 def run_model(
@@ -235,26 +346,47 @@ def run_model(
     earlier identical run was picked up instead of running again.
 
     on_progress(pct, detail) — pct is tqdm's own 0-100 reading, None while
-    the model is still loading."""
+    the model is still loading.
+
+    With SEPARATION_HOST set, the model runs on that computer: the input is
+    copied there, the same audio-separator command runs there over SSH (its
+    progress comes back through the connection), and the stems are copied
+    back into model_dir, so from here on nothing differs from a local run."""
     model_dir.mkdir(parents=True, exist_ok=True)
     signature = _signature(input_path, model, list(extra_args))
     finished = _reuse_finished(model_dir, signature)
     if finished is not None:
         return finished, True
 
-    cmd = [
-        _separate.audio_separator_exe(), str(input_path),
-        "-m", model,
-        "--output_dir", str(model_dir),
-        "--output_format", "WAV",
-        "--model_file_dir", str(config.MODELS_DIR),
-        *extra_args,
-    ]
+    host = config.SEPARATION_HOST
+    if host:
+        on_progress(None, f"Connecting to {host}…")
+        check_host()
+    ensure_model_downloaded(model, lambda detail: on_progress(None, detail))
+
+    if host:
+        run = _remote_run_dir(model_dir)
+        on_progress(None, f"Sending the audio to {host}…")
+        _run_remote(f"rm -rf {run} && mkdir -p {run}/in {run}/out")
+        _rsync(str(input_path), f"{host}:{config.SEPARATION_HOST_DIR}/{run}/in/")
+        on_progress(None, f"Loading {model} on {host}…")
+        cmd = [*_ssh_command(), host, _remote_model_script(run, input_path.name, model, list(extra_args))]
+        popen_options = {"stdin": subprocess.PIPE}  # kept open: closing it stops the remote model
+    else:
+        on_progress(None, f"Loading {model}…")
+        cmd = [
+            _separate.audio_separator_exe(), str(input_path),
+            "-m", model,
+            "--output_dir", str(model_dir),
+            "--output_format", "WAV",
+            "--model_file_dir", str(config.MODELS_DIR),
+            *extra_args,
+        ]
+        popen_options = {"preexec_fn": _lower_priority}
     with _Running.lock:
         _Running.cancelled = False
         process = _Running.process = subprocess.Popen(
-            cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
-            preexec_fn=_lower_priority,
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1, **popen_options,
         )
 
     recent_lines: deque[str] = deque(maxlen=8)
@@ -277,14 +409,22 @@ def run_model(
                 last_sent = now
         process.wait()
     finally:
+        if process.stdin:
+            process.stdin.close()
         with _Running.lock:
             _Running.process = None
 
     if _Running.cancelled:
         raise Cancelled(f"Cancelled while running {model}")
+    if host:
+        _raise_if_unreachable(process.returncode, "\n".join(recent_lines))
     if process.returncode != 0:
         raise _failure(model, process.returncode, recent_lines)
 
+    if host:
+        on_progress(100, f"Copying the stems back from {host}…")
+        _rsync(f"{host}:{config.SEPARATION_HOST_DIR}/{run}/out/", f"{model_dir}/")
+        _run_remote(f"rm -rf {run}")
     manifest = _separate.canonicalize_outputs(model_dir)
     (model_dir / "source.json").write_text(json.dumps(signature))
     return manifest, False
@@ -311,8 +451,6 @@ def run_step(
     step: Step, input_path: Path, upload_stems_dir: Path,
     on_progress: Callable[[int | None, str], None] = lambda pct, detail: None,
 ) -> StepResult:
-    ensure_model_downloaded(step.model, lambda detail: on_progress(None, detail))
-    on_progress(None, f"Loading {step.model}…")
     started = time.monotonic()
     manifest, reused = run_model(
         input_path, step.model, step_output_dir(upload_stems_dir, step),

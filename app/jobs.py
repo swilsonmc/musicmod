@@ -26,11 +26,11 @@ import json
 import statistics
 import threading
 import traceback
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import config, db
-from .separation import BASE_STEPS, STEPS, Cancelled, canonical_model, cancel_running, run_step
+from .separation import BASE_STEPS, STEPS, Cancelled, HostUnavailable, canonical_model, cancel_running, run_step
 from .transcription import METHOD_BY_STEM, transcribe_stems
 
 ACTIVE = ("queued", "running")
@@ -284,6 +284,19 @@ def _work_forever() -> None:
         try:
             {"separate": _do_separate, "step": _do_step, "transcribe": _do_transcribe}[job["kind"]](job)
             db.update("jobs", job["id"], status="done", finished_at=datetime.now(), progress="Done")
+        except HostUnavailable as exc:
+            # The computer that runs the models (SEPARATION_HOST) is off or
+            # unreachable: not this job's fault, so it goes back to the front
+            # of the queue and the worker waits, instead of failing it and
+            # every job after it. Finished model runs are kept and reused.
+            retry_at = datetime.now() + timedelta(seconds=config.SEPARATION_HOST_RETRY_SECONDS)
+            note = f"Waiting: {exc}. Trying again at {retry_at:%H:%M}."
+            print(note, flush=True)
+            db.update("jobs", job["id"], status="queued", started_at=None, progress=note)
+            if job["kind"] == "separate":
+                db.update("uploads", job["upload_id"], progress=note)
+            _wake.wait(timeout=config.SEPARATION_HOST_RETRY_SECONDS)
+            _wake.clear()
         except Cancelled:
             db.update("jobs", job["id"], status="cancelled", finished_at=datetime.now(), progress=None)
             if job["kind"] == "separate":

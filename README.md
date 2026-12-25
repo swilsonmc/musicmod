@@ -203,7 +203,9 @@ comes from a rougher method (see [MODELS.md](docs/MODELS.md#drum-kit)).
 
 The app measures every run and uses those timings to show an estimate next
 to each step's button. With a recent NVIDIA graphics card the same work takes
-seconds to a couple of minutes per song.
+seconds to a couple of minutes per song. If you have a faster or idle
+computer elsewhere, musicmod can run the models there instead: see
+[Running the models on another computer](#running-the-models-on-another-computer).
 
 ## How good the separation is
 
@@ -252,6 +254,7 @@ every setting. The ones people most often want:
 | `AUTO_EXTRA_STEPS` | `drum_kit` | Extra splits every upload gets without asking: `drum_kit`, `vocal_layers`, both (comma-separated), or empty for none. |
 | `VOCAL_MODEL`, `INSTRUMENTAL_MODEL`, `DRUM_KIT_MODEL`, `VOCAL_LAYERS_MODEL` | see [`docs/MODELS.md`](docs/MODELS.md) | Which model does each step. Any name from `venv/bin/audio-separator --list_models`. |
 | `JOB_NICENESS` | `10` | How politely separation shares the CPU (0 = normal priority, 19 = lowest). |
+| `SEPARATION_HOST` (+ `SEPARATION_HOST_DIR`) | not set → this computer | Run the AI models on another computer over SSH; see below. |
 
 The settings file can live elsewhere (handy when the project folder is a
 public git checkout): put its path in the environment variable
@@ -270,6 +273,43 @@ deploy/install-user-services.sh --at-login   # ...or start it every time you log
 This sets up a systemd *user* service: it runs as you, needs no
 administrator rights, and its output goes to `storage/logs/server.log`.
 `--help` lists the other options.
+
+## Running the models on another computer
+
+The AI models are the slow part, and they don't have to run on the computer
+you use musicmod on. If you have another Linux or macOS machine you can reach
+with SSH (a desktop in the next room, a home server, a machine with an NVIDIA
+card), musicmod can hand every model run to it:
+
+- This computer keeps the queue, the database, the player and the MIDI step
+  (a few minutes a song), so it stays quiet while songs are separated.
+- For each model run it copies the input audio to the other computer, runs
+  the same model there, and copies the stems back. Progress shows in the
+  player as usual, and Cancel works.
+- If the other computer is switched off or can't be reached, jobs wait in the
+  queue and musicmod tries again every five minutes. Nothing fails, and work
+  already finished is kept.
+
+Setting it up, once:
+
+1. **On the other computer**, install musicmod as in [Install](#install)
+   (`git clone` and `./scripts/install.sh`, with `--gpu` if it has an NVIDIA
+   card). It never needs starting there and needs no settings. Both
+   computers need `rsync` (most Linux systems and macOS have it).
+2. **On this computer**, check that `ssh <name>` logs in to the other one
+   *without asking for a password*, i.e. with an SSH key; musicmod runs SSH in
+   the background, with nobody there to type one. A `Host` entry in
+   `~/.ssh/config` lets you give the other computer a short name.
+3. **Add to this computer's settings file** (see [Settings](#settings)), then
+   restart musicmod:
+   ```bash
+   SEPARATION_HOST=desktop        # the name you use with ssh
+   SEPARATION_HOST_DIR=musicmod   # its musicmod folder, relative to its home folder
+   ```
+
+Each model is downloaded on the other computer the first time it's used,
+into its `storage/models` folder. To skip those downloads, copy the files
+from this computer's `storage/models` there.
 
 ## Project layout
 
